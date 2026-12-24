@@ -1,0 +1,313 @@
+"""The TraceLedger agent loop.
+
+One loop implementation drives both profiles. What changes between the
+buggy (BEFORE) and fixed (AFTER) runs is the :class:`AgentConfig` — retry
+policy, cache, tool-result compaction, error classification and budgets —
+plus the scripted planner that responds to what is in its context.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Dict, List, Optional
+
+import sentry_sdk
+
+from .claims import CLAIMS, DRAFT_MEMO, DRAFT_TITLE
+from .config import (
+    AGENT_NAME,
+    DEFAULT_MAX_TURNS,
+    DEFAULT_PROVIDER,
+    PIPELINE_NAME,
+    AgentConfig,
+)
+from .costs import estimate_cost_usd
+from .llm import ModelResponse, ToolCall, build_assistant_message, compact_json
+from .scripts_sim import buggy_final_state, fixed_final_state
+from .tracing import response_to_sentry_output, to_sentry_messages
+from .webtool import WebTool
+
+SYSTEM_PROMPT = (
+    "You are TraceLedger, a citation-checking research agent. "
+    "You are given a draft memo made of numbered claims; each claim cites one source URL. "
+    "Verify every claim against its cited source using the web_fetch tool, then write a short report. "
+    "Rules: cite only sources you actually fetched successfully; never treat a truncated or partial "
+    "page as complete evidence; if a cited source is missing (for example HTTP 404), mark the claim as "
+    "unavailable and do not invent evidence; give each claim one verdict: supported, contradicted, "
+    "unsupported, or unavailable."
+)
+
+
+def build_user_message() -> str:
+    lines = [f'Draft memo: "{DRAFT_TITLE}"', "", DRAFT_MEMO, ""]
+    for claim in CLAIMS:
+        lines.append(f"{claim.id}. {claim.text}")
+        lines.append(f"   Cited source: {claim.cited_url}")
+        lines.append("")
+    return "\n".join(lines).strip()
+
+
+@dataclass
+class RunResult:
+    scenario: str
+    mode: str
+    model: str
+    conversation_id: str
+    trace_id: str
+    final_answer: str
+    verdict_summary: dict
+    finish_reason: str
+    turns: int
+    total_tokens: int
+    capture_kind: str
+    started_at: str
+    ended_at: str
+    duration_ms: float
+    span_count: int = 0
+    extra: dict = field(default_factory=dict)
+
+
+class TraceLedgerAgent:
+    def __init__(
+        self,
+        config: AgentConfig,
+        web_tool: WebTool,
+        llm,
+        mode: str,
+        model: str,
+        provider: str = DEFAULT_PROVIDER,
+    ) -> None:
+        self.config = config
+        self.web_tool = web_tool
+        self.llm = llm
+        self.mode = mode
+        self.model = model
+        self.provider = provider
+
+    # ------------------------------------------------------------------ run
+
+    def run(self, conversation_id: Optional[str] = None) -> RunResult:
+        conversation_id = conversation_id or (
+            f"traceledger-{self.config.scenario}-{uuid.uuid4().hex[:8]}"
+        )
+        system = SYSTEM_PROMPT
+        user_content = build_user_message()
+        messages: List[dict] = [{"role": "user", "content": user_content}]
+        tool_defs = [self.web_tool.tool_definition()]
+
+        started_wall = time.time()
+        started_at = datetime.now(timezone.utc).isoformat()
+        total_tokens = 0
+        turns = 0
+        final_answer = ""
+        verdict_summary: Dict[str, object] = {}
+        finish_reason = "turn_budget"
+        max_turns = self.config.max_turns or DEFAULT_MAX_TURNS
+
+        input_messages_sentry = json.dumps(
+            [{"role": "user", "parts": [{"type": "text", "content": user_content}]}],
+            ensure_ascii=False,
+        )
+
+        root_attributes = {
+            "sentry.op": "gen_ai.invoke_agent",
+            "gen_ai.operation.name": "invoke_agent",
+            "gen_ai.agent.name": AGENT_NAME,
+            "gen_ai.pipeline.name": PIPELINE_NAME,
+            "gen_ai.system_instructions": system,
+            "gen_ai.tool.definitions": json.dumps(tool_defs, ensure_ascii=False),
+            "gen_ai.input.messages": input_messages_sentry,
+            "tracledger.scenario": self.config.scenario,
+            "tracledger.mode": self.mode,
+            "tracledger.model": self.model,
+        }
+
+        with sentry_sdk.new_scope() as scope:
+            # Each run is its own trace and its own conversation: reset the
+            # propagation context and attach the conversation id on the scope.
+            sentry_sdk.new_trace()
+            scope.set_attribute("gen_ai.conversation.id", conversation_id)
+            scope.set_user({"id": "tracledger-demo-user", "username": "tracledger-demo"})
+
+            with sentry_sdk.start_span(
+                name=f"invoke_agent {AGENT_NAME}", attributes=root_attributes
+            ) as root_span:
+                trace_id = root_span.trace_id or ""
+
+                for turn in range(max_turns):
+                    if (
+                        self.config.token_budget is not None
+                        and total_tokens >= self.config.token_budget
+                    ):
+                        finish_reason = "token_budget"
+                        break
+
+                    turns += 1
+                    chat_attributes = {
+                        "sentry.op": "gen_ai.chat",
+                        "gen_ai.operation.name": "chat",
+                        "gen_ai.provider.name": self.provider,
+                        "gen_ai.request.model": self.model,
+                        "gen_ai.agent.name": AGENT_NAME,
+                        "gen_ai.request.temperature": 0.0,
+                        "gen_ai.system_instructions": system,
+                        "gen_ai.tool.definitions": json.dumps(tool_defs, ensure_ascii=False),
+                        "gen_ai.input.messages": json.dumps(
+                            to_sentry_messages(messages), ensure_ascii=False
+                        ),
+                        "tracledger.turn": turn + 1,
+                    }
+
+                    with sentry_sdk.start_span(
+                        name=f"chat {self.model}", attributes=chat_attributes
+                    ) as chat_span:
+                        response: ModelResponse = self.llm.chat(
+                            system=system, messages=messages, tools=tool_defs, turn=turn
+                        )
+                        self._finish_chat_span(chat_span, response, turn)
+
+                    total_tokens += response.input_tokens + response.output_tokens
+                    messages.append(build_assistant_message(response.text, response.tool_calls))
+
+                    if response.tool_calls:
+                        for tool_call in response.tool_calls:
+                            content = self._execute_tool(tool_call)
+                            messages.append(
+                                {
+                                    "role": "tool",
+                                    "tool_call_id": tool_call.id,
+                                    "name": tool_call.name,
+                                    "content": content,
+                                }
+                            )
+                    else:
+                        final_answer = response.text
+                        finish_reason = "complete"
+                        break
+
+                if self.config.scenario == "buggy":
+                    verdict_summary = buggy_final_state()
+                else:
+                    verdict_summary = fixed_final_state(messages)
+
+                self._finish_root_span(
+                    root_span,
+                    final_answer=final_answer,
+                    finish_reason=finish_reason,
+                    turns=turns,
+                    total_tokens=total_tokens,
+                    verdict_summary=verdict_summary,
+                )
+
+        ended_wall = time.time()
+        return RunResult(
+            scenario=self.config.scenario,
+            mode=self.mode,
+            model=self.model,
+            conversation_id=conversation_id,
+            trace_id=trace_id,
+            final_answer=final_answer,
+            verdict_summary=verdict_summary,
+            finish_reason=finish_reason,
+            turns=turns,
+            total_tokens=total_tokens,
+            capture_kind="",
+            started_at=started_at,
+            ended_at=datetime.now(timezone.utc).isoformat(),
+            duration_ms=(ended_wall - started_wall) * 1000.0,
+        )
+
+    # ------------------------------------------------------------- span attrs
+
+    def _finish_chat_span(self, span, response: ModelResponse, turn: int) -> None:
+        cost = estimate_cost_usd(self.model, response.input_tokens, response.output_tokens)
+        span.set_attribute("gen_ai.response.id", response.response_id)
+        span.set_attribute("gen_ai.response.model", response.response_model)
+        span.set_attribute(
+            "gen_ai.response.finish_reasons",
+            json.dumps([response.finish_reason]),
+        )
+        span.set_attribute("gen_ai.response.streaming", False)
+        span.set_attribute(
+            "gen_ai.output.messages",
+            json.dumps(response_to_sentry_output(response), ensure_ascii=False),
+        )
+        span.set_attribute("gen_ai.usage.input_tokens", int(response.input_tokens))
+        span.set_attribute("gen_ai.usage.output_tokens", int(response.output_tokens))
+        span.set_attribute(
+            "gen_ai.usage.total_tokens", int(response.input_tokens + response.output_tokens)
+        )
+        span.set_attribute("gen_ai.cost.input_tokens", float(cost["input_usd"]))
+        span.set_attribute("gen_ai.cost.output_tokens", float(cost["output_usd"]))
+        span.set_attribute("gen_ai.cost.total_tokens", float(cost["total_usd"]))
+        span.set_attribute("tracledger.turn", turn + 1)
+
+    def _finish_root_span(
+        self,
+        span,
+        final_answer: str,
+        finish_reason: str,
+        turns: int,
+        total_tokens: int,
+        verdict_summary: Dict[str, object],
+    ) -> None:
+        span.set_attribute(
+            "gen_ai.output.messages",
+            json.dumps(
+                [
+                    {
+                        "role": "assistant",
+                        "parts": [{"type": "text", "content": final_answer}],
+                    }
+                ],
+                ensure_ascii=False,
+            ),
+        )
+        span.set_attribute("tracledger.finish_reason", finish_reason)
+        span.set_attribute("tracledger.turns", int(turns))
+        span.set_attribute("tracledger.tokens.total", int(total_tokens))
+        span.set_attribute("tracledger.claims.total", int(verdict_summary.get("total", 0)))
+        span.set_attribute("tracledger.claims.correct", int(verdict_summary.get("correct", 0)))
+        span.set_attribute("tracledger.citations", int(verdict_summary.get("citations", 0)))
+        span.set_attribute(
+            "tracledger.verdicts",
+            json.dumps(verdict_summary.get("verdicts", {}), ensure_ascii=False),
+        )
+
+    def _execute_tool(self, tool_call: ToolCall) -> str:
+        args = tool_call.arguments if isinstance(tool_call.arguments, dict) else {}
+        compact = self.config.compact_tool_result
+
+        attributes = {
+            "sentry.op": "gen_ai.execute_tool",
+            "gen_ai.operation.name": "execute_tool",
+            "gen_ai.agent.name": AGENT_NAME,
+            "gen_ai.tool.name": tool_call.name,
+            "gen_ai.tool.description": self.web_tool.description,
+            "gen_ai.tool.call.arguments": json.dumps(args, ensure_ascii=False),
+        }
+
+        with sentry_sdk.start_span(
+            name=f"execute_tool {tool_call.name}", attributes=attributes
+        ) as span:
+            if tool_call.name != self.web_tool.name:
+                message = f"unknown tool: {tool_call.name}"
+                result = json.dumps(
+                    {"ok": False, "error": {"kind": "unknown_tool", "message": message}}
+                )
+                span.status = "error"
+                span.set_attribute("error.type", "unknown_tool")
+                span.set_attribute("sentry.status.message", message)
+                span.set_attribute("gen_ai.tool.call.result", result)
+                return result
+
+            outcome = self.web_tool.fetch(args.get("url"), focus=args.get("focus"))
+            for key, value in outcome.span_attributes(compact).items():
+                span.set_attribute(key, value)
+            if not outcome.ok:
+                span.status = "error"
+            return outcome.agent_content(compact)

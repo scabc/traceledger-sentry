@@ -1,0 +1,427 @@
+{
+  "generated_at": "2026-12-24T13:16:00.197256+00:00",
+  "notice": "Local capture of real sentry-sdk 3.x Agent Tracing envelopes via a custom Transport. This is NOT a Sentry UI screenshot.",
+  "pricing_note": "Estimated list-price USD for measured token counts (assumption: gpt-4o-mini at $0.15 / 1M input tokens and $0.60 / 1M output tokens; not a provider quote).",
+  "token_estimator_note": "Character-based token estimate (~4 characters per token) applied to the exact prompt/response text sent in simulated mode.",
+  "scenarios": {
+    "buggy": {
+      "scenario": "buggy",
+      "mode": "simulated",
+      "model": "gpt-4o-mini",
+      "conversation_id": "traceledger-buggy-3458af10",
+      "trace_id": "dcc6eb617b8748ca956b8e84b89128b0",
+      "span_count": 15,
+      "chat_calls": 4,
+      "tool_calls": 10,
+      "failed_tool_calls": 3,
+      "tool_error_types": {
+        "ToolExecutionError": 3
+      },
+      "http_attempts": 18,
+      "retry_attempts": 8,
+      "network_tool_calls": 10,
+      "cache_hits": 0,
+      "duplicate_fetches": 5,
+      "unique_urls_fetched": 5,
+      "latency_ms": 14178.951,
+      "model_latency_ms": 7694.976,
+      "tool_latency_ms": 6479.892,
+      "input_tokens": 22984,
+      "output_tokens": 683,
+      "total_tokens": 23667,
+      "max_chat_input_tokens": 9695,
+      "tokens_by_turn": [
+        {
+          "turn": 1,
+          "span_id": "a689c124c54438c7",
+          "input_tokens": 549,
+          "output_tokens": 181,
+          "duration_ms": 1351.282
+        },
+        {
+          "turn": 2,
+          "span_id": "b004cc84345921bf",
+          "input_tokens": 6102,
+          "output_tokens": 123,
+          "duration_ms": 1727.704
+        },
+        {
+          "turn": 3,
+          "span_id": "96d8b5f024b1c8d7",
+          "input_tokens": 6638,
+          "output_tokens": 133,
+          "duration_ms": 1842.036
+        },
+        {
+          "turn": 4,
+          "span_id": "8a435b41aeacc301",
+          "input_tokens": 9695,
+          "output_tokens": 246,
+          "duration_ms": 2773.954
+        }
+      ],
+      "estimated_cost_input_usd": 0.003447,
+      "estimated_cost_output_usd": 0.000411,
+      "estimated_cost_total_usd": 0.003858,
+      "estimated_cost_per_1000_runs_usd": 3.858,
+      "total_tool_result_chars": 33677,
+      "max_tool_result_chars": 9637,
+      "claims_total": 6,
+      "claims_correct": 3,
+      "citations": 2,
+      "verdicts": {
+        "C1": "supported",
+        "C2": "supported",
+        "C3": "supported",
+        "C4": "unavailable",
+        "C5": "unverified",
+        "C6": "unverified"
+      },
+      "turns": 4,
+      "finish_reason": "complete"
+    },
+    "fixed": {
+      "scenario": "fixed",
+      "mode": "simulated",
+      "model": "gpt-4o-mini",
+      "conversation_id": "traceledger-fixed-cead2ea2",
+      "trace_id": "db3798ba746f4585bd3478d2f4f98c5e",
+      "span_count": 10,
+      "chat_calls": 3,
+      "tool_calls": 6,
+      "failed_tool_calls": 1,
+      "tool_error_types": {
+        "http_404": 1
+      },
+      "http_attempts": 7,
+      "retry_attempts": 2,
+      "network_tool_calls": 5,
+      "cache_hits": 1,
+      "duplicate_fetches": 0,
+      "unique_urls_fetched": 5,
+      "latency_ms": 8208.49,
+      "model_latency_ms": 6372.136,
+      "tool_latency_ms": 1834.535,
+      "input_tokens": 3633,
+      "output_tokens": 959,
+      "total_tokens": 4592,
+      "max_chat_input_tokens": 1850,
+      "tokens_by_turn": [
+        {
+          "turn": 1,
+          "span_id": "929ae7c15c90383a",
+          "input_tokens": 549,
+          "output_tokens": 203,
+          "duration_ms": 1461.203
+        },
+        {
+          "turn": 2,
+          "span_id": "b1392cd75734eba7",
+          "input_tokens": 1234,
+          "output_tokens": 178,
+          "duration_ms": 1418.438
+        },
+        {
+          "turn": 3,
+          "span_id": "92eeca2475e7bbcb",
+          "input_tokens": 1850,
+          "output_tokens": 578,
+          "duration_ms": 3492.495
+        }
+      ],
+      "estimated_cost_input_usd": 0.000545,
+      "estimated_cost_output_usd": 0.000576,
+      "estimated_cost_total_usd": 0.001121,
+      "estimated_cost_per_1000_runs_usd": 1.121,
+      "total_tool_result_chars": 3005,
+      "max_tool_result_chars": 583,
+      "claims_total": 6,
+      "claims_correct": 6,
+      "citations": 4,
+      "verdicts": {
+        "C1": "supported",
+        "C2": "supported",
+        "C3": "unsupported",
+        "C4": "unavailable",
+        "C5": "supported",
+        "C6": "contradicted"
+      },
+      "turns": 3,
+      "finish_reason": "complete"
+    }
+  },
+  "traces": {
+    "buggy": "traces/buggy_spans.json",
+    "fixed": "traces/fixed_spans.json"
+  },
+  "comparison": {
+    "scenario": {
+      "before": "buggy",
+      "after": "fixed"
+    },
+    "rows": [
+      {
+        "key": "latency_ms",
+        "label": "End-to-end latency",
+        "unit": "ms",
+        "before": 14178.951,
+        "after": 8208.49,
+        "delta_pct": -42.1,
+        "lower_is_better": true,
+        "changed": true
+      },
+      {
+        "key": "input_tokens",
+        "label": "Input tokens",
+        "unit": "tokens",
+        "before": 22984,
+        "after": 3633,
+        "delta_pct": -84.2,
+        "lower_is_better": true,
+        "changed": true
+      },
+      {
+        "key": "output_tokens",
+        "label": "Output tokens",
+        "unit": "tokens",
+        "before": 683,
+        "after": 959,
+        "delta_pct": 40.4,
+        "lower_is_better": true,
+        "changed": true
+      },
+      {
+        "key": "total_tokens",
+        "label": "Total tokens",
+        "unit": "tokens",
+        "before": 23667,
+        "after": 4592,
+        "delta_pct": -80.6,
+        "lower_is_better": true,
+        "changed": true
+      },
+      {
+        "key": "estimated_cost_total_usd",
+        "label": "Estimated cost",
+        "unit": "USD",
+        "before": 0.003858,
+        "after": 0.001121,
+        "delta_pct": -70.9,
+        "lower_is_better": true,
+        "changed": true
+      },
+      {
+        "key": "tool_calls",
+        "label": "Tool calls",
+        "unit": "calls",
+        "before": 10,
+        "after": 6,
+        "delta_pct": -40.0,
+        "lower_is_better": true,
+        "changed": true
+      },
+      {
+        "key": "failed_tool_calls",
+        "label": "Failed tool calls",
+        "unit": "calls",
+        "before": 3,
+        "after": 1,
+        "delta_pct": -66.7,
+        "lower_is_better": true,
+        "changed": true
+      },
+      {
+        "key": "http_attempts",
+        "label": "HTTP attempts",
+        "unit": "attempts",
+        "before": 18,
+        "after": 7,
+        "delta_pct": -61.1,
+        "lower_is_better": true,
+        "changed": true
+      },
+      {
+        "key": "retry_attempts",
+        "label": "Retry attempts",
+        "unit": "attempts",
+        "before": 8,
+        "after": 2,
+        "delta_pct": -75.0,
+        "lower_is_better": true,
+        "changed": true
+      },
+      {
+        "key": "duplicate_fetches",
+        "label": "Duplicate fetches",
+        "unit": "calls",
+        "before": 5,
+        "after": 0,
+        "delta_pct": -100.0,
+        "lower_is_better": true,
+        "changed": true
+      },
+      {
+        "key": "cache_hits",
+        "label": "Cache hits",
+        "unit": "calls",
+        "before": 0,
+        "after": 1,
+        "delta_pct": null,
+        "lower_is_better": false,
+        "changed": true
+      },
+      {
+        "key": "claims_correct",
+        "label": "Correct verdicts",
+        "unit": "of 6",
+        "before": 3,
+        "after": 6,
+        "delta_pct": 100.0,
+        "lower_is_better": false,
+        "changed": true
+      },
+      {
+        "key": "citations",
+        "label": "Distinct sources cited",
+        "unit": "sources",
+        "before": 2,
+        "after": 4,
+        "delta_pct": 100.0,
+        "lower_is_better": false,
+        "changed": true
+      }
+    ],
+    "by_key": {
+      "latency_ms": {
+        "key": "latency_ms",
+        "label": "End-to-end latency",
+        "unit": "ms",
+        "before": 14178.951,
+        "after": 8208.49,
+        "delta_pct": -42.1,
+        "lower_is_better": true,
+        "changed": true
+      },
+      "input_tokens": {
+        "key": "input_tokens",
+        "label": "Input tokens",
+        "unit": "tokens",
+        "before": 22984,
+        "after": 3633,
+        "delta_pct": -84.2,
+        "lower_is_better": true,
+        "changed": true
+      },
+      "output_tokens": {
+        "key": "output_tokens",
+        "label": "Output tokens",
+        "unit": "tokens",
+        "before": 683,
+        "after": 959,
+        "delta_pct": 40.4,
+        "lower_is_better": true,
+        "changed": true
+      },
+      "total_tokens": {
+        "key": "total_tokens",
+        "label": "Total tokens",
+        "unit": "tokens",
+        "before": 23667,
+        "after": 4592,
+        "delta_pct": -80.6,
+        "lower_is_better": true,
+        "changed": true
+      },
+      "estimated_cost_total_usd": {
+        "key": "estimated_cost_total_usd",
+        "label": "Estimated cost",
+        "unit": "USD",
+        "before": 0.003858,
+        "after": 0.001121,
+        "delta_pct": -70.9,
+        "lower_is_better": true,
+        "changed": true
+      },
+      "tool_calls": {
+        "key": "tool_calls",
+        "label": "Tool calls",
+        "unit": "calls",
+        "before": 10,
+        "after": 6,
+        "delta_pct": -40.0,
+        "lower_is_better": true,
+        "changed": true
+      },
+      "failed_tool_calls": {
+        "key": "failed_tool_calls",
+        "label": "Failed tool calls",
+        "unit": "calls",
+        "before": 3,
+        "after": 1,
+        "delta_pct": -66.7,
+        "lower_is_better": true,
+        "changed": true
+      },
+      "http_attempts": {
+        "key": "http_attempts",
+        "label": "HTTP attempts",
+        "unit": "attempts",
+        "before": 18,
+        "after": 7,
+        "delta_pct": -61.1,
+        "lower_is_better": true,
+        "changed": true
+      },
+      "retry_attempts": {
+        "key": "retry_attempts",
+        "label": "Retry attempts",
+        "unit": "attempts",
+        "before": 8,
+        "after": 2,
+        "delta_pct": -75.0,
+        "lower_is_better": true,
+        "changed": true
+      },
+      "duplicate_fetches": {
+        "key": "duplicate_fetches",
+        "label": "Duplicate fetches",
+        "unit": "calls",
+        "before": 5,
+        "after": 0,
+        "delta_pct": -100.0,
+        "lower_is_better": true,
+        "changed": true
+      },
+      "cache_hits": {
+        "key": "cache_hits",
+        "label": "Cache hits",
+        "unit": "calls",
+        "before": 0,
+        "after": 1,
+        "delta_pct": null,
+        "lower_is_better": false,
+        "changed": true
+      },
+      "claims_correct": {
+        "key": "claims_correct",
+        "label": "Correct verdicts",
+        "unit": "of 6",
+        "before": 3,
+        "after": 6,
+        "delta_pct": 100.0,
+        "lower_is_better": false,
+        "changed": true
+      },
+      "citations": {
+        "key": "citations",
+        "label": "Distinct sources cited",
+        "unit": "sources",
+        "before": 2,
+        "after": 4,
+        "delta_pct": 100.0,
+        "lower_is_better": false,
+        "changed": true
+      }
+    }
+  }
+}
