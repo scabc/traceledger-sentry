@@ -10,11 +10,15 @@
 from __future__ import annotations
 
 import json
+import math
 import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Protocol
+from urllib.parse import urlsplit
+from email.utils import parsedate_to_datetime
+from datetime import datetime, timezone
 
 from .config import DEFAULT_MODEL, LATENCY_MODEL_MS
 from .costs import estimate_tokens
@@ -38,6 +42,51 @@ class ModelResponse:
     finish_reason: str
     latency_ms: float
     simulated: bool = False
+
+
+class LLMClient(Protocol):
+    @property
+    def is_simulated(self) -> bool: ...
+    def chat(self, system: str, messages: List[dict], tools: List[dict], turn: int) -> ModelResponse: ...
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Do not send provider authorization to a redirected origin."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _valid_base_url(url: str) -> str:
+    if not isinstance(url,str) or any(ch.isspace() or ord(ch)<32 for ch in url):
+        raise ValueError("base_url must be an absolute HTTP(S) URL")
+    try:
+        parts=urlsplit(url)
+        if parts.scheme not in ("http","https") or not parts.hostname or parts.username is not None or parts.password is not None or parts.query or parts.fragment:
+            raise ValueError
+        _=parts.port
+    except ValueError:
+        raise ValueError("base_url must have HTTP(S) scheme and host, without credentials, query or fragment") from None
+    return url.rstrip("/")
+
+
+def _retry_delay(headers, attempt: int, cap: float) -> float:
+    default=0.25 * (2 ** (attempt-1))
+    raw=headers.get("Retry-After") if headers else None
+    if raw:
+        try:
+            delay=float(raw)
+            if not math.isfinite(delay):
+                delay=cap if delay>0 else default
+        except (TypeError,ValueError):
+            try:
+                when=parsedate_to_datetime(raw)
+                if when.tzinfo is None: when=when.replace(tzinfo=timezone.utc)
+                delay=(when-datetime.now(timezone.utc)).total_seconds()
+            except (TypeError,ValueError,OverflowError):
+                delay=default
+    else:
+        delay=default
+    return max(0.0,min(cap,delay))
 
 
 def compact_json(obj: Any) -> str:
@@ -137,13 +186,28 @@ class LiveLLMClient:
         base_url: str = "https://api.openai.com/v1",
         model: str = DEFAULT_MODEL,
         timeout: float = 60.0,
+        max_attempts: int = 3,
+        max_response_bytes: int = 4 * 1024 * 1024,
+        max_retry_delay_s: float = 5.0,
     ) -> None:
         if not api_key:
             raise ValueError("OPENAI_API_KEY is required for --mode live")
         self.api_key = api_key
-        self.base_url = base_url.rstrip("/")
+        self.base_url = _valid_base_url(base_url)
         self.model = model
+        if type(timeout) not in (float,int) or not math.isfinite(timeout) or not 0<timeout<=300:
+            raise ValueError("timeout must be finite and between 0 and 300 seconds")
+        if type(max_attempts) is not int or not 1 <= max_attempts <= 5:
+            raise ValueError("max_attempts must be between 1 and 5")
+        if type(max_response_bytes) is not int or not 1 <= max_response_bytes <= 32*1024*1024:
+            raise ValueError("max_response_bytes must be between 1 and 32 MiB")
+        if type(max_retry_delay_s) not in (float,int) or not math.isfinite(max_retry_delay_s) or not 0 <= max_retry_delay_s <= 30:
+            raise ValueError("max_retry_delay_s must be between 0 and 30 seconds")
         self.timeout = timeout
+        self.max_attempts=max_attempts
+        self.max_response_bytes=max_response_bytes
+        self.max_retry_delay_s=max_retry_delay_s
+        self._opener=urllib.request.build_opener(_NoRedirect())
 
     def chat(
         self,
@@ -222,12 +286,31 @@ class LiveLLMClient:
             },
             method="POST",
         )
-        try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                raw = response.read().decode("utf-8")
-                return json.loads(raw)
-        except urllib.error.HTTPError as exc:  # pragma: no cover - network path
-            detail = exc.read().decode("utf-8", errors="replace")[:500]
-            raise RuntimeError(f"LLM request failed with HTTP {exc.code}: {detail}") from exc
-        except urllib.error.URLError as exc:  # pragma: no cover - network path
-            raise RuntimeError(f"LLM request failed: {exc.reason}") from exc
+        for attempt in range(1,self.max_attempts+1):
+            try:
+                with self._opener.open(request, timeout=self.timeout) as response:
+                    raw = response.read(self.max_response_bytes + 1)
+                    if len(raw)>self.max_response_bytes:
+                        raise RuntimeError("LLM response exceeded configured byte limit")
+                    try:
+                        data=json.loads(raw.decode("utf-8"))
+                    except (UnicodeError,ValueError):
+                        raise RuntimeError("LLM returned invalid JSON") from None
+                    if not isinstance(data,dict):
+                        raise RuntimeError("LLM response must be a JSON object")
+                    return data
+            except urllib.error.HTTPError as exc:
+                code=exc.code
+                # Discard provider body; error messages may contain API keys,
+                # prompt contents or request URLs. Close without buffering.
+                headers=exc.headers
+                exc.close()
+                if attempt<self.max_attempts and (code==429 or 500<=code<600):
+                    time.sleep(_retry_delay(headers,attempt,self.max_retry_delay_s))
+                    continue
+                raise RuntimeError(f"LLM request failed with HTTP {code} after {attempt} attempt(s)") from None
+            except (urllib.error.URLError,TimeoutError,OSError):
+                # Ambiguous transport failure may have completed a billable POST.
+                # Do not automatically retry it or expose endpoint/error details.
+                raise RuntimeError("LLM transport failed") from None
+        raise RuntimeError("LLM retry budget exhausted")

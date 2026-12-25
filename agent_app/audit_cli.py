@@ -3,14 +3,12 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
-from html import escape
 import json
 from pathlib import Path
 import sys
 
-from .audit import audit, compare
-
-def _e(v): return escape(str(v), quote=True)
+from .audit import AuditInputError, audit, compare
+from .html_ui import AUDIT_CSS, DOCUMENT_END, document_start, escape_html as _e
 
 def render_report(reports, gate=None):
     traces = [t for report in reports for t in report["traces"]]
@@ -27,9 +25,7 @@ def render_report(reports, gate=None):
     if gate:
         rows="".join(f'<tr><th>{_e(x["metric"])}</th><td>{_e(x["baseline"])}</td><td>{_e(x["candidate"])}</td><td>{_e(x["state"])}</td><td>{_e(x["reason"])}</td></tr>' for x in gate["checks"])
         checks=f'<section class="panel"><div class="overline">Regression gate</div><h2>{_e(gate["status"].upper())}</h2><p>{_e(gate["notice"])}</p><div class="scroll"><table><thead><tr><th>Metric</th><th>Baseline</th><th>Candidate</th><th>Result</th><th>Rule</th></tr></thead><tbody>{rows}</tbody></table></div></section>'
-    return f'''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TraceLedger / Reliability Audit</title><style>
-:root{{--bg:#ecf0ec;--ink:#142b2b;--muted:#4f6464;--line:#d6ddda;--green:#0e6d5d}}*{{box-sizing:border-box}}body{{margin:0;color:var(--ink);background:var(--bg);font:14px/1.5 system-ui,sans-serif}}main{{max-width:1100px;padding:36px 24px 72px;margin:auto}}nav{{display:flex;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:12px}}.brand{{font-size:24px;font-weight:bold;letter-spacing:-1px}}.overline{{font:12px ui-monospace,monospace;color:var(--muted);text-transform:uppercase;overflow-wrap:anywhere}}h1{{font-size:clamp(34px,7vw,68px);line-height:1;letter-spacing:-.055em;margin:48px 0 14px}}h2{{font-size:28px;letter-spacing:-.04em;margin:8px 0 14px}}p{{color:var(--muted)}}.hero{{padding-bottom:18px}}.summary,.stats{{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(128px,1fr))}}.stat{{padding:14px;border:1px solid var(--line);background:#fafbf8}}.stat b,.stat small{{display:block}}.stat b{{font-size:22px;overflow-wrap:anywhere}}.stat small{{color:var(--muted)}}.panel{{background:#fff;padding:22px;margin-top:18px;border:1px solid var(--line);border-radius:8px}}.finding{{padding:12px 0;border-bottom:1px solid var(--line)}}summary{{cursor:pointer;display:grid;grid-template-columns:80px 1fr auto;align-items:center;gap:12px}}.level{{padding:4px 8px;border-radius:3px;text-transform:uppercase;font:11px ui-monospace,monospace;width:max-content}}.high{{background:#f9ddd3;color:#8b2918}}.medium{{background:#fae8bd;color:#78511d}}.info{{background:#d9e9ef;color:#344c60}}.count,code{{color:var(--muted);font-size:11px;overflow-wrap:anywhere}}.filters{{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}}button{{border:1px solid var(--line);border-radius:4px;padding:8px 12px;background:white;color:var(--ink);cursor:pointer}}button[aria-pressed=true]{{background:#143d36;color:white}}.scroll{{overflow:auto}}table{{border-collapse:collapse;width:100%;min-width:550px;text-align:left}}td,th{{border-bottom:1px solid var(--line);padding:10px}}footer{{margin-top:25px;color:var(--muted)}}@media(max-width:550px){{main{{padding:20px 14px}}.panel{{padding:14px}}summary{{grid-template-columns:65px 1fr}}.count{{display:none}}}}
-</style><body><main><nav><span class="brand">TraceLedger<span style="color:var(--green)">.</span></span><span class="overline">Local / no model required</span></nav><div class="hero"><h1>Reliability audit.</h1><p>Evidence-linked findings, repair recommendations and regression checks from captured spans. Missing metrics are marked unknown, never zero.</p><div class="summary"><div class="stat"><small>Traces</small><b>{len(traces)}</b></div><div class="stat"><small>High</small><b>{counts["high"]}</b></div><div class="stat"><small>Medium</small><b>{counts["medium"]}</b></div><div class="stat"><small>Info</small><b>{counts["info"]}</b></div></div></div>{checks}<div class="filters" aria-label="Filter findings"><button data-filter="all" aria-pressed="true">All</button><button data-filter="high">High</button><button data-filter="medium">Medium</button><button data-filter="info">Info</button></div>{"".join(trace_panels)}<footer>Reports omit raw prompts, URLs, tool arguments and results. Rule-based findings are not proof of hallucination or causal waste. Only the fixture adapter assumes fixture URL equivalence.</footer></main><script>document.querySelectorAll('[data-filter]').forEach(b=>b.addEventListener('click',()=>{{document.querySelectorAll('[data-filter]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));document.querySelectorAll('[data-level]').forEach(x=>x.hidden=b.dataset.filter!=='all'&&x.dataset.level!==b.dataset.filter)}}));</script></body></html>'''
+    return document_start("TraceLedger / Reliability Audit", AUDIT_CSS) + f'''<main><nav><span class="brand">TraceLedger<span style="color:var(--green)">.</span></span><span class="overline">Local / no model required</span></nav><div class="hero"><h1>Reliability audit.</h1><p>Evidence-linked findings, repair recommendations and regression checks from captured spans. Missing metrics are marked unknown, never zero.</p><div class="summary"><div class="stat"><small>Traces</small><b>{len(traces)}</b></div><div class="stat"><small>High</small><b>{counts["high"]}</b></div><div class="stat"><small>Medium</small><b>{counts["medium"]}</b></div><div class="stat"><small>Info</small><b>{counts["info"]}</b></div></div></div>{checks}<div class="filters" aria-label="Filter findings"><button data-filter="all" aria-pressed="true">All</button><button data-filter="high">High</button><button data-filter="medium">Medium</button><button data-filter="info">Info</button></div>{"".join(trace_panels)}<footer>Reports omit raw prompts, URLs, tool arguments and results. Rule-based findings are not proof of hallucination or causal waste. Only the fixture adapter assumes fixture URL equivalence.</footer></main><script>document.querySelectorAll('[data-filter]').forEach(b=>b.addEventListener('click',()=>{{document.querySelectorAll('[data-filter]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));document.querySelectorAll('[data-level]').forEach(x=>x.hidden=b.dataset.filter!=='all'&&x.dataset.level!==b.dataset.filter)}}));</script>''' + DOCUMENT_END
 
 def load(path):
     with Path(path).open(encoding="utf-8") as fp: return audit(json.load(fp))
@@ -57,7 +53,7 @@ def main(argv=None):
         else:
             import math
             limits=[args.max_token_growth,args.max_latency_growth,args.max_cost_growth]
-            if any(not math.isfinite(x) or x<0 for x in limits):raise ValueError("Growth tolerances must be finite and non-negative")
+            if any(not math.isfinite(x) or x<0 for x in limits):raise AuditInputError("Growth tolerances must be finite and non-negative")
             reports=[load(args.baseline),load(args.candidate)]
             gate=compare(*reports,max_token_growth=limits[0],max_latency_growth=limits[1],max_cost_growth=limits[2])
             result={"schema":"traceledger.regression.v1","gate":gate,"reports":reports}
@@ -68,9 +64,13 @@ def main(argv=None):
         if args.html_out:
             args.html_out.parent.mkdir(parents=True,exist_ok=True);args.html_out.write_text(render_report(reports,gate),encoding="utf-8")
         return 0 if not gate or gate["status"]=="pass" else 1 if gate["status"]=="fail" else 2
-    except (ValueError,TypeError,AttributeError,KeyError,OSError) as exc:
-        # Don't echo raw file contents or sensitive attributes in errors.
-        print(f"TraceLedger: invalid input or output ({type(exc).__name__})",file=sys.stderr);return 2
+    except json.JSONDecodeError as exc:
+        print(f"TraceLedger: invalid JSON at line {exc.lineno}, column {exc.colno}",file=sys.stderr);return 2
+    except AuditInputError as exc:
+        print(f"TraceLedger: {exc}",file=sys.stderr);return 2
+    except (ValueError, OSError):
+        # Unexpected input conversion or filesystem details may contain secrets.
+        print("TraceLedger: invalid trace value or unreadable/unwritable file",file=sys.stderr);return 2
 
 if __name__=="__main__":
     raise SystemExit(main())

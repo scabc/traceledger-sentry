@@ -11,9 +11,37 @@ import hashlib
 import json
 import math
 import re
-from typing import Any
+from typing import Any, TypedDict
 
-from .fixtures import normalize_url
+from .fixtures import fixture_url_key
+from .telemetry import canonical_attrs, is_fixture_capture, parse_bool
+
+class NormalizedSpan(TypedDict):
+    id: str
+    parent: str
+    op: str
+    start: float | None
+    duration: float | None
+    error: bool
+    http: float | None
+    attrs: dict[str, Any]
+    source: str
+
+
+class Finding(TypedDict):
+    rule: str
+    severity: str
+    title: str
+    detail: str
+    span_ids: list[str]
+    action: str
+    recipe: str
+    impact: dict[str, int | float]
+
+
+class AuditInputError(ValueError):
+    """Safe field-level validation failure: no raw source values in messages."""
+
 
 SCHEMA = "traceledger.audit.v1"
 RULES = {
@@ -32,7 +60,7 @@ _HEX = re.compile(r"^[0-9a-fA-F]{16,32}$")
 
 def _id(value: Any) -> str:
     value = str(value or "")
-    return value.lower() if _HEX.fullmatch(value) else ("id-" + hashlib.sha256(value.encode()).hexdigest()[:16] if value else "")
+    return value.lower() if _HEX.fullmatch(value) else ("id-" + hashlib.sha256(value.encode(errors="replace")).hexdigest()[:16] if value else "")
 
 def _number(value: Any) -> float | None:
     try:
@@ -41,21 +69,29 @@ def _number(value: Any) -> float | None:
     except (ValueError, TypeError, OverflowError):
         return None
 
-def _attr_value(value):
+def _attr_value(value, depth=0):
+    if depth>16:
+        raise AuditInputError("Span attribute nesting exceeds limit")
     if isinstance(value, dict):
         for k in ("value", "stringValue", "intValue", "doubleValue", "boolValue"):
             if k in value:
                 return value[k]
         if "arrayValue" in value:
-            return [_attr_value(x) for x in value["arrayValue"].get("values", [])]
+            array = value["arrayValue"]
+            if not isinstance(array,dict) or not isinstance(array.get("values",[]),list):
+                raise AuditInputError("Invalid span attribute arrayValue.values")
+            return [_attr_value(x,depth+1) for x in array.get("values",[])]
     return value
 
 def _attrs(raw):
+    if raw is None: return {}
     if isinstance(raw, dict):
-        return {str(k): _attr_value(v) for k,v in raw.items()}
+        return canonical_attrs({str(k): _attr_value(v) for k,v in raw.items()})
     if isinstance(raw, list):
-        return {str(x["key"]): _attr_value(x.get("value")) for x in raw if isinstance(x,dict) and "key" in x}
-    return {}
+        if any(not isinstance(x,dict) or not isinstance(x.get("key"),str) for x in raw):
+            raise AuditInputError("span.attributes entries require string keys")
+        return canonical_attrs({x["key"]: _attr_value(x.get("value")) for x in raw})
+    raise AuditInputError("span.attributes must be an object or OTLP key/value array")
 
 def _timestamp(raw):
     n = _number(raw)
@@ -64,31 +100,35 @@ def _timestamp(raw):
     if isinstance(raw, str):
         try:
             return datetime.fromisoformat(raw.replace("Z","+00:00")).timestamp()
-        except ValueError:
+        except (ValueError,OverflowError,OSError):
             pass
     return None
 
-def _span_rows(doc):
-    if isinstance(doc, list):
-        return doc
-    if not isinstance(doc, dict):
-        raise ValueError("Trace input must be a JSON object or span array")
-    if isinstance(doc.get("resourceSpans"), list):
-        return [s for r in doc["resourceSpans"] for scope in r.get("scopeSpans",[]) for s in scope.get("spans",[])]
-    if isinstance(doc.get("spans"), list):
-        rows = doc["spans"]
-        # Sentry transaction export can contain a transaction root outside the spans.
-        return rows
-    if isinstance(doc.get("items"), list):
-        return doc["items"]
-    raise ValueError("Unsupported trace JSON: expected spans, items or OTLP resourceSpans")
+def _array(obj, field):
+    if not isinstance(obj,dict) or not isinstance(obj.get(field),list):
+        raise AuditInputError(f"{field} must be an array")
+    return obj[field]
 
-def normalize(doc):
-    groups = defaultdict(list)
-    source = "traceledger" if isinstance(doc,dict) and str(doc.get("schema","")).startswith("tracledger.trace_capture") else "otlp" if isinstance(doc,dict) and "resourceSpans" in doc else "span-json"
+def _span_rows(doc):
+    if isinstance(doc,list): return doc
+    if not isinstance(doc,dict):
+        raise AuditInputError("Trace input must be a JSON object or span array")
+    if "resourceSpans" in doc:
+        rows=[]
+        for r in _array(doc,"resourceSpans"):
+            for scope in _array(r,"scopeSpans"):
+                rows.extend(_array(scope,"spans"))
+        return rows
+    if "spans" in doc: return _array(doc,"spans")
+    if "items" in doc: return _array(doc,"items")
+    raise AuditInputError("Unsupported trace JSON: expected spans, items or OTLP resourceSpans")
+
+def normalize(doc: Any) -> dict[str, list[NormalizedSpan]]:
+    groups: dict[str, list[NormalizedSpan]] = defaultdict(list)
+    source = "traceledger" if isinstance(doc,dict) and is_fixture_capture(doc.get("schema")) else "otlp" if isinstance(doc,dict) and "resourceSpans" in doc else "span-json"
     seen = set()
     for i, s in enumerate(_span_rows(doc)):
-        if not isinstance(s,dict): raise ValueError(f"Span {i} is not an object")
+        if not isinstance(s,dict): raise AuditInputError(f"Span {i} is not an object")
         a = _attrs(s.get("attributes",s.get("data")))
         tid = _id(s.get("trace_id",s.get("traceId"))) or (_id(doc.get("trace_id")) if isinstance(doc,dict) else "") or "unknown"
         sid = _id(s.get("span_id",s.get("spanId"))) or f"local-{i}"
@@ -99,7 +139,7 @@ def normalize(doc):
         op = str(op).removeprefix("gen_ai.")
         if op in {"chat","generate_content","text_completion","completion"}: op = "chat"
         elif op in {"execute_tool","tool","tool_call"}: op = "tool"
-        elif op in {"invoke_agent","create_agent"} or s.get("is_segment"): op = "agent"
+        elif op in {"invoke_agent","create_agent"} or parse_bool(s.get("is_segment")) is True: op = "agent"
         else: op = "other"
         start, end = _timestamp(s.get("start_timestamp")), _timestamp(s.get("end_timestamp",s.get("timestamp")))
         if "startTimeUnixNano" in s:
@@ -113,25 +153,23 @@ def normalize(doc):
         http = _number(a.get("http.response.status_code",a.get("http.status_code")))
         error = status in ("error","internal_error","STATUS_CODE_ERROR",2) or (http is not None and http>=400)
         groups[tid].append({"id":sid,"parent":parent,"op":op,"start":start,"duration":duration,"error":error,"http":http,"attrs":a,"source":source})
-    if not groups: raise ValueError("No spans in input")
+    if not groups: raise AuditInputError("No spans in input")
     return groups
 
 def _request_key(a, source):
-    # TraceLedger fixture canonical equivalence is explicitly known. For other
-    # systems avoid collapsing scheme, host, query, authorization or paths.
-    if source != "traceledger":
-        # Explicit application-generated identity must include auth/freshness scope.
-        identity = a.get("traceledger.request.identity")
-        if isinstance(identity,str) and identity and a.get("http.request.method") == "GET":
-            return hashlib.sha256(identity.encode()).hexdigest()
-        return None
-    url = a.get("tracledger.url.canonical") or a.get("url.full")
-    if not isinstance(url,str) or a.get("http.request.method") != "GET": return None
-    try: return normalize_url(url)
-    except (ValueError,TypeError): return None
+    # Application-supplied identity is preferred for external data; raw
+    # external URL spelling never proves identity or auth equivalence.
+    if a.get("http.request.method") != "GET": return None
+    identity = a.get("traceledger.request.identity")
+    if isinstance(identity,str) and identity:
+        return "app:"+hashlib.sha256(identity.encode(errors="replace")).hexdigest()
+    if source != "traceledger": return None
+    url = a.get("url.full") or a.get("traceledger.url.canonical")
+    if not isinstance(url,str): return None
+    return fixture_url_key(url)
 
-def audit_trace(tid, spans):
-    findings = []
+def audit_trace(tid: str, spans: list[NormalizedSpan]):
+    findings: list[Finding] = []
     def add(rule, ids, detail, impact=None):
         severity,title,action,recipe=RULES[rule]
         findings.append({"rule":rule,"severity":severity,"title":title,"detail":detail,"span_ids":list(dict.fromkeys(ids)),"action":action,"recipe":recipe,"impact":impact or {}})
@@ -153,15 +191,18 @@ def audit_trace(tid, spans):
         if expanded:
             peak=max(i for _,i in expanded)
             add("context-expansion",[tokens[0][0]["id"]]+[s["id"] for s,_ in expanded],f"Peak input is {peak/tokens[0][1]:.1f}× the first turn ({int(peak):,} tokens). Growth is a diagnostic signal, not proven waste.",{"peak_input_tokens":int(peak)})
-    attempts=[]; successes=defaultdict(list); failures=defaultdict(list); large=[]
+    attempts: list[float | None] = []
+    successes: dict[str, list[str]] = defaultdict(list)
+    failures: dict[str, list[str]] = defaultdict(list)
+    large: list[tuple[str,int]] = []
     for s in tools:
-        a=s["attrs"]; n=_number(a.get("tracledger.http.attempts",a.get("traceledger.http.attempts"))); attempts.append(n)
+        a=s["attrs"]; n=_number(a.get("traceledger.http.attempts")); attempts.append(n)
         if s["error"]:
             add("tool-failure",[s["id"]],f"HTTP {int(s['http'])}." if s["http"] is not None else "Span has error status.")
             if n is not None and n>1 and s["http"] is not None and 400<=s["http"]<500 and s["http"] not in (408,409,425,429):
                 add("persistent-retry",[s["id"]],f"{int(n)} attempts ended with HTTP {int(s['http'])}; inspect attempt history before removing retries.",{"extra_attempts":int(n-1)})
         key = _request_key(a,s["source"])
-        if key and n and not a.get("tracledger.cache.hit",a.get("traceledger.cache.hit")):
+        if key and n and parse_bool(a.get("traceledger.cache.hit")) is not True:
             (failures if s["error"] else successes)[key].append(s["id"])
         result=a.get("gen_ai.tool.call.result")
         if isinstance(result,str) and len(result)>4000: large.append((s["id"],len(result)))
@@ -174,16 +215,16 @@ def audit_trace(tid, spans):
     qtotal=qcorrect=None
     if len(roots)==1:
         a=roots[0]["attrs"]
-        qtotal, qcorrect=_number(a.get("tracledger.claims.total",a.get("traceledger.evaluation.total"))),_number(a.get("tracledger.claims.correct",a.get("traceledger.evaluation.correct")))
+        qtotal, qcorrect=_number(a.get("traceledger.claims.total",a.get("traceledger.evaluation.total"))),_number(a.get("traceledger.claims.correct",a.get("traceledger.evaluation.correct")))
         if qtotal is None or qcorrect is None or qtotal<=0 or qcorrect>qtotal or not qtotal.is_integer() or not qcorrect.is_integer(): qtotal=qcorrect=None
-        if qtotal is not None and qcorrect<qtotal:add("quality-gap",[roots[0]["id"]],f"Recorded evaluation: {int(qcorrect)}/{int(qtotal)} correct.")
-        if a.get("tracledger.finish_reason") not in (None,"complete"): add("incomplete",[roots[0]["id"]],"Trace explicitly reports a non-complete finish reason.")
+        if qtotal is not None and qcorrect is not None and qcorrect<qtotal:add("quality-gap",[roots[0]["id"]],f"Recorded evaluation: {int(qcorrect)}/{int(qtotal)} correct.")
+        if a.get("traceledger.finish_reason") not in (None,"complete"): add("incomplete",[roots[0]["id"]],"Trace explicitly reports a non-complete finish reason.")
     starts=[s["start"] for s in ordered if s["start"] is not None and s["duration"] is not None]
     ends=[s["start"]+s["duration"]/1000 for s in ordered if s["start"] is not None and s["duration"] is not None]
     latency=round((max(ends)-min(starts))*1000,3) if len(starts)==len(ordered) else None
     if len(roots)==1 and roots[0]["duration"] is not None:latency=roots[0]["duration"]
-    costs=[_number(s["attrs"].get("gen_ai.cost.total_tokens")) for s in chats]
-    summary={"spans":len(spans),"model_calls":len(chats),"tool_calls":len(tools),"failed_tools":sum(s["error"] for s in tools),"latency_ms":latency,"total_tokens":int(sum(i+o for _,i,o in tokens)) if chats and not missing else None,"cost_usd":round(sum(costs),8) if chats and all(c is not None for c in costs) else None,"http_attempts":int(sum(attempts)) if tools and all(n is not None for n in attempts) else None,"claims_correct":int(qcorrect) if qcorrect is not None else None,"claims_total":int(qtotal) if qtotal is not None else None}
+    costs=[_number(s["attrs"].get("traceledger.cost.total_usd")) for s in chats]
+    summary={"spans":len(spans),"model_calls":len(chats),"tool_calls":len(tools),"failed_tools":sum(s["error"] for s in tools),"latency_ms":latency,"total_tokens":int(sum(i+o for _,i,o in tokens if i is not None and o is not None)) if chats and not missing else None,"cost_usd":round(sum(c for c in costs if c is not None),8) if chats and all(c is not None for c in costs) else None,"http_attempts":int(sum(n for n in attempts if n is not None)) if tools and all(n is not None for n in attempts) else None,"claims_correct":int(qcorrect) if qcorrect is not None else None,"claims_total":int(qtotal) if qtotal is not None else None}
     findings.sort(key=lambda f:({"high":0,"medium":1,"info":2}[f["severity"]],f["rule"],f["span_ids"]))
     return {"trace_id":tid,"summary":summary,"findings":findings}
 
@@ -194,7 +235,7 @@ def audit(doc):
 def compare(baseline, candidate, *, max_token_growth=0.05, max_latency_growth=0.15, max_cost_growth=0.05):
     """Compare single-run captures; require explicit comparable workloads."""
     if len(baseline["traces"])!=1 or len(candidate["traces"])!=1:
-        raise ValueError("Regression comparison requires one trace per file with the same evaluation workload")
+        raise AuditInputError("Regression comparison requires one trace per file with the same evaluation workload")
     b,c=(x["traces"][0]["summary"] for x in (baseline,candidate))
     checks=[]
     def check(metric, state, reason):

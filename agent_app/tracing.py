@@ -175,18 +175,12 @@ class LocalCaptureTransport(Transport):
 
 
 class TeeTransport(Transport):
-    """Record locally AND forward the same envelope to Sentry via HttpTransport.
+    """Record locally and forward, bound to a specific recorder instance."""
 
-    ``recorder`` is a class attribute because ``sentry_sdk.init`` instantiates
-    a passed Transport *class* itself (with the resolved options dict).
-    """
-
-    recorder: Optional[TraceRecorder] = None
-
-    def __init__(self, options: Optional[dict] = None) -> None:
+    def __init__(self, recorder: TraceRecorder, options: Optional[dict] = None) -> None:
         super().__init__(options)
         self.http = HttpTransport(options)
-        self._recorder = TeeTransport.recorder
+        self._recorder = recorder
 
     def capture_envelope(self, envelope: Any) -> None:
         try:
@@ -211,6 +205,18 @@ class TeeTransport(Transport):
         )
 
 
+def make_tee_transport(recorder: TraceRecorder):
+    """Create a transport class with a recorder bound in its own closure.
+
+    Each Sentry SDK client can instantiate its own factory without sharing a
+    mutable class attribute. Global SDK initialization itself remains global.
+    """
+    class BoundTeeTransport(TeeTransport):
+        def __init__(self, options: Optional[dict] = None) -> None:
+            super().__init__(recorder, options)
+    return BoundTeeTransport
+
+
 def init_tracing(
     recorder: TraceRecorder,
     mode: str = "simulated",
@@ -228,16 +234,15 @@ def init_tracing(
     common = dict(
         dsn=dsn,
         traces_sample_rate=1.0,
-        release=release or f"tracledger@{APP_VERSION}",
-        environment=environment or f"tracledger-{mode}",
+        release=release or f"traceledger@{APP_VERSION}",
+        environment=environment or f"traceledger-{mode}",
         auto_enabling_integrations=False,
         default_integrations=False,
         data_collection={"gen_ai": {"inputs": True, "outputs": True}},
     )
 
     if dsn:
-        TeeTransport.recorder = recorder
-        sentry_sdk.init(transport=TeeTransport, **common)
+        sentry_sdk.init(transport=make_tee_transport(recorder), **common)
         return "local-capture + sentry-ingest (SENTRY_DSN set)"
     sentry_sdk.init(transport=LocalCaptureTransport(recorder), **common)
     return "local-capture only (SENTRY_DSN not set)"

@@ -7,6 +7,7 @@ experiment lives here and is documented so a reader can audit the numbers.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 from typing import Optional
 
 APP_VERSION = "1.0.0"
@@ -14,7 +15,7 @@ AGENT_NAME = "TraceLedger"
 PIPELINE_NAME = "traceledger-citation-check"
 DEFAULT_PROVIDER = "openai"
 DEFAULT_MODEL = "gpt-4o-mini"
-DEFAULT_MAX_TURNS = 6  # safety stop for live mode when --scenario fixed has no budget
+DEFAULT_MAX_TURNS = 6  # explicit safety cap; also used when config max_turns is None
 
 # ---------------------------------------------------------------------------
 # Pricing assumptions (USD per 1M tokens)
@@ -75,8 +76,25 @@ class AgentConfig:
 
     # --- context & loop -----------------------------------------------------
     use_claim_ledger: bool        # planner works from an evidence ledger instead of a raw transcript
-    max_turns: Optional[int]      # hard cap on model turns (None = no cap)
+    max_turns: Optional[int]      # None = use DEFAULT_MAX_TURNS safety cap
     token_budget: Optional[int]   # stop before another turn after summed tokens reach threshold (None = no cap)
+    max_retry_delay_ms: float = 10000.0
+
+    def __post_init__(self) -> None:
+        if type(self.max_attempts) is not int or not 1 <= self.max_attempts <= 20:
+            raise ValueError("max_attempts must be an integer between 1 and 20")
+        for name in ("cache_ttl_s", "max_retry_delay_ms"):
+            value = getattr(self, name)
+            if type(value) not in (int,float) or value < 0 or value > 86400000 or not math.isfinite(value):
+                raise ValueError(f"{name} must be finite and non-negative, at most 86400000")
+        if self.max_retry_delay_ms > 60000:
+            raise ValueError("max_retry_delay_ms must not exceed 60000")
+        for name in ("max_turns", "token_budget"):
+            value = getattr(self, name)
+            if value is not None and (type(value) is not int or value <= 0):
+                raise ValueError(f"{name} must be a positive integer or None")
+        if self.retry_mode not in {"blind", "transient_only"}:
+            raise ValueError("unsupported retry_mode")
 
 
 BUGGY_CONFIG = AgentConfig(
@@ -88,7 +106,7 @@ BUGGY_CONFIG = AgentConfig(
     compact_tool_result=False,
     classify_errors=False,
     use_claim_ledger=False,
-    max_turns=None,
+    max_turns=DEFAULT_MAX_TURNS,
     token_budget=None,
 )
 

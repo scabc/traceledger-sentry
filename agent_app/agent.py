@@ -26,7 +26,7 @@ from .config import (
     AgentConfig,
 )
 from .costs import estimate_cost_usd
-from .llm import ModelResponse, ToolCall, build_assistant_message, compact_json
+from .llm import LLMClient, ModelResponse, ToolCall, build_assistant_message, compact_json
 from .scripts_sim import buggy_final_state, fixed_final_state
 from .tracing import response_to_sentry_output, to_sentry_messages
 from .webtool import WebTool
@@ -77,7 +77,7 @@ class TraceLedgerAgent:
         self,
         config: AgentConfig,
         web_tool: WebTool,
-        llm,
+        llm: LLMClient,
         mode: str,
         model: str,
         provider: str = DEFAULT_PROVIDER,
@@ -98,7 +98,7 @@ class TraceLedgerAgent:
         system = SYSTEM_PROMPT
         user_content = build_user_message()
         messages: List[dict] = [{"role": "user", "content": user_content}]
-        tool_defs = [self.web_tool.tool_definition()]
+        tool_defs = [self.web_tool.tool_definition(include_claim_id=self.mode == "live")]
 
         started_wall = time.time()
         started_at = datetime.now(timezone.utc).isoformat()
@@ -107,7 +107,7 @@ class TraceLedgerAgent:
         final_answer = ""
         verdict_summary: Dict[str, object] = {}
         finish_reason = "turn_budget"
-        max_turns = self.config.max_turns or DEFAULT_MAX_TURNS
+        max_turns = self.config.max_turns if self.config.max_turns is not None else DEFAULT_MAX_TURNS
         live_evidence: List[dict] = []
         extra = {}
 
@@ -124,11 +124,11 @@ class TraceLedgerAgent:
             "gen_ai.system_instructions": system,
             "gen_ai.tool.definitions": json.dumps(tool_defs, ensure_ascii=False),
             "gen_ai.input.messages": input_messages_sentry,
-            "tracledger.scenario": self.config.scenario,
-            "tracledger.mode": self.mode,
-            "tracledger.model": self.model,
-            "tracledger.max_turns": max_turns,
-            **({"tracledger.token_budget": self.config.token_budget} if self.config.token_budget is not None else {}),
+            "traceledger.scenario": self.config.scenario,
+            "traceledger.mode": self.mode,
+            "traceledger.model": self.model,
+            "traceledger.max_turns": max_turns,
+            **({"traceledger.token_budget": self.config.token_budget} if self.config.token_budget is not None else {}),
         }
 
         with sentry_sdk.new_scope() as scope:
@@ -136,7 +136,7 @@ class TraceLedgerAgent:
             # propagation context and attach the conversation id on the scope.
             sentry_sdk.new_trace()
             scope.set_attribute("gen_ai.conversation.id", conversation_id)
-            scope.set_user({"id": "tracledger-demo-user", "username": "tracledger-demo"})
+            scope.set_user({"id": "traceledger-demo-user", "username": "traceledger-demo"})
 
             with sentry_sdk.start_span(
                 name=f"invoke_agent {AGENT_NAME}", attributes=root_attributes
@@ -164,7 +164,7 @@ class TraceLedgerAgent:
                         "gen_ai.input.messages": json.dumps(
                             to_sentry_messages(messages), ensure_ascii=False
                         ),
-                        "tracledger.turn": turn + 1,
+                        "traceledger.turn": turn + 1,
                     }
 
                     with sentry_sdk.start_span(
@@ -258,10 +258,10 @@ class TraceLedgerAgent:
         span.set_attribute(
             "gen_ai.usage.total_tokens", int(response.input_tokens + response.output_tokens)
         )
-        span.set_attribute("gen_ai.cost.input_tokens", float(cost["input_usd"]))
-        span.set_attribute("gen_ai.cost.output_tokens", float(cost["output_usd"]))
-        span.set_attribute("gen_ai.cost.total_tokens", float(cost["total_usd"]))
-        span.set_attribute("tracledger.turn", turn + 1)
+        span.set_attribute("traceledger.cost.input_usd", float(cost["input_usd"]))
+        span.set_attribute("traceledger.cost.output_usd", float(cost["output_usd"]))
+        span.set_attribute("traceledger.cost.total_usd", float(cost["total_usd"]))
+        span.set_attribute("traceledger.turn", turn + 1)
 
     def _finish_root_span(
         self,
@@ -284,14 +284,14 @@ class TraceLedgerAgent:
                 ensure_ascii=False,
             ),
         )
-        span.set_attribute("tracledger.finish_reason", finish_reason)
-        span.set_attribute("tracledger.turns", int(turns))
-        span.set_attribute("tracledger.tokens.total", int(total_tokens))
-        span.set_attribute("tracledger.claims.total", int(verdict_summary.get("total", 0)))
-        span.set_attribute("tracledger.claims.correct", int(verdict_summary.get("correct", 0)))
-        span.set_attribute("tracledger.citations", int(verdict_summary.get("citations", 0)))
+        span.set_attribute("traceledger.finish_reason", finish_reason)
+        span.set_attribute("traceledger.turns", int(turns))
+        span.set_attribute("traceledger.tokens.total", int(total_tokens))
+        span.set_attribute("traceledger.claims.total", int(verdict_summary.get("total", 0)))
+        span.set_attribute("traceledger.claims.correct", int(verdict_summary.get("correct", 0)))
+        span.set_attribute("traceledger.citations", int(verdict_summary.get("citations", 0)))
         span.set_attribute(
-            "tracledger.verdicts",
+            "traceledger.verdicts",
             json.dumps(verdict_summary.get("verdicts", {}), ensure_ascii=False),
         )
 
@@ -322,7 +322,7 @@ class TraceLedgerAgent:
                 span.set_attribute("gen_ai.tool.call.result", result)
                 return result
 
-            outcome = self.web_tool.fetch(args.get("url"), focus=args.get("focus"))
+            outcome = self.web_tool.fetch(args.get("url"), focus=args.get("focus"), claim_id=args.get("claim_id"))
             if evidence_messages is not None:
                 evidence_messages.extend(evidence_messages_for_outcome(outcome))
             for key, value in outcome.span_attributes(compact).items():

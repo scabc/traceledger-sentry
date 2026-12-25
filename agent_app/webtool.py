@@ -14,6 +14,8 @@ One class, two behaviours, switched by ``AgentConfig``:
 from __future__ import annotations
 
 import json
+import math
+from copy import deepcopy
 import time
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
@@ -23,7 +25,7 @@ from .config import (
     TRANSIENT_HTTP_STATUSES,
     AgentConfig,
 )
-from .claims import claim_by_focus
+from .claims import CLAIM_BY_ID, claim_by_focus
 from .fixtures import FixtureBackend, FixtureReply, extract_passages, normalize_url
 
 
@@ -93,16 +95,16 @@ class ToolOutcome:
         attrs: Dict[str, object] = {
             "url.full": self.requested_url,
             "http.request.method": "GET",
-            "tracledger.cache.hit": self.cache_hit,
-            "tracledger.http.attempts": self.attempts,
-            "tracledger.url.canonical": self.canonical_url,
+            "traceledger.cache.hit": self.cache_hit,
+            "traceledger.http.attempts": self.attempts,
+            "traceledger.url.canonical": self.canonical_url,
         }
         if self.status is not None:
             attrs["http.response.status_code"] = int(self.status)
         if self.claim_id:
-            attrs["tracledger.claim.id"] = self.claim_id
+            attrs["traceledger.claim.id"] = self.claim_id
         if self.ok:
-            attrs["tracledger.source.truncated"] = bool(self.truncated)
+            attrs["traceledger.source.truncated"] = bool(self.truncated)
         attrs["gen_ai.tool.call.result"] = self.agent_content(compact)
         if not self.ok and self.error_type:
             attrs["error.type"] = self.error_type
@@ -110,7 +112,7 @@ class ToolOutcome:
                 self.error["message"] if self.error else "web_fetch failed"
             )
             if self.error and self.error.get("kind"):
-                attrs["tracledger.error.kind"] = self.error["kind"]
+                attrs["traceledger.error.kind"] = self.error["kind"]
         return attrs
 
 
@@ -136,11 +138,14 @@ class WebTool:
         "required": ["url"],
     }
 
-    def tool_definition(self) -> dict:
+    def tool_definition(self, *, include_claim_id: bool = True) -> dict:
+        parameters = deepcopy(self.parameters)
+        if include_claim_id:
+            parameters["properties"]["claim_id"] = {"type": "string", "enum": list(CLAIM_BY_ID), "description": "ID of the claim associated with this cited URL; preferred over rephrased focus."}
         return {
             "name": self.name,
             "description": self.description,
-            "parameters": self.parameters,
+            "parameters": parameters,
         }
 
     def __init__(
@@ -161,6 +166,11 @@ class WebTool:
         if self.time_scale > 0 and ms > 0:
             time.sleep((ms / 1000.0) * self.time_scale)
 
+    def _bounded_delay(self, delay: float) -> float:
+        if type(delay) not in (float, int) or (type(delay) is float and math.isnan(delay)):
+            return 0.0
+        return float(max(0.0, min(delay, self.config.max_retry_delay_ms)))
+
     def _canonical(self, url: str) -> str:
         return normalize_url(url) if self.config.normalize_urls else url
 
@@ -169,7 +179,7 @@ class WebTool:
 
     # -- main entry point ----------------------------------------------------
 
-    def fetch(self, url: str, focus: Optional[str] = None) -> ToolOutcome:
+    def fetch(self, url: str, focus: Optional[str] = None, claim_id: Optional[str] = None) -> ToolOutcome:
         try:
             if not isinstance(url, str) or not url:
                 raise ValueError("missing or invalid 'url' argument")
@@ -178,6 +188,19 @@ class WebTool:
             # Validate even in the deliberately naive fixture profile. URL
             # normalization still applies only to the fixed profile's cache.
             normalized = normalize_url(url)
+            if claim_id is not None:
+                if not isinstance(claim_id, str) or claim_id not in CLAIM_BY_ID:
+                    raise ValueError("unknown or invalid claim_id")
+                explicit = CLAIM_BY_ID[claim_id]
+                if normalize_url(explicit.cited_url) != normalized:
+                    raise ValueError("claim_id does not cite this URL")
+                focus = explicit.text
+            else:
+                matched = claim_by_focus(focus)
+                if matched is not None:
+                    if normalize_url(matched.cited_url) != normalized:
+                        raise ValueError("focus identifies a claim citing another URL")
+                    focus = matched.text
         except (ValueError, TypeError) as exc:
             error = {"message": f"web_fetch failed: {exc}"}
             if self.config.classify_errors:
@@ -227,12 +250,12 @@ class WebTool:
                     delay = reply.retry_after_ms
                     if delay is None:
                         delay = LATENCY_MODEL_MS["fixed_backoff_base_ms"] * (2 ** (attempts - 1))
-                    self._sleep_ms(delay)
+                    self._sleep_ms(self._bounded_delay(delay))
             else:
                 # blind retry: every non-200 is retried with a fixed sleep,
                 # including permanent 404s, and Retry-After is ignored
                 if attempts < self.config.max_attempts:
-                    self._sleep_ms(LATENCY_MODEL_MS["buggy_retry_sleep_ms"])
+                    self._sleep_ms(self._bounded_delay(LATENCY_MODEL_MS["buggy_retry_sleep_ms"]))
 
         assert reply is not None
         latency_ms = (time.perf_counter() - started) * 1000.0

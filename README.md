@@ -25,6 +25,23 @@ python -m agent_app.audit_cli compare traces/buggy_spans.json traces/fixed_spans
 
 The existing captures produce **12 findings → 1 informational finding**, with all four comparison checks passing. The [sample reliability report](results/reliability-audit.html) is generated from those checked-in traces; download/open locally. Missing telemetry is unknown, not zero. The audit does not automatically alter code or certify correctness. See the [integration guide](docs/AUDIT.en.md).
 
+## Explore the demo
+
+- [Interactive overview](index.html) — static preview, ready for a Pages deployment.
+- [Captured trace report](results/dashboard.html) · [Reliability audit](results/reliability-audit.html) · [Verified repair](results/repair-example/repair-report.html).
+
+![Before/after trace waterfall from actual local SDK captures](screenshots/01_trace_waterfall_comparison.png)
+
+![Measured token and latency comparison](screenshots/02_token_latency_before_after.png)
+
+## Compatibility and hardening
+
+New captures use `traceledger.trace_capture.v2` and `traceledger.*` attributes. All local readers normalize the misspelled v1 keys and former USD fields without rewriting archived captures; canonical fields take precedence. Sentry GenAI token usage remains on `gen_ai.usage.*`, while the project's own estimated USD values are explicitly named. Sentry's native Model Cost widget uses token usage and its pricing data ([Sentry documentation](https://docs.sentry.io/product/agents/dashboards/)).
+
+Live mode accepts a validated optional `claim_id` alongside `focus`; ambiguous paraphrases without an ID are not guessed. Provider responses have bounded size, retry count and delays; redirects are rejected and errors omit provider bodies. Retry of a model POST on 429/5xx can incur another billed request. The simulated tool schema remains unchanged so the original token benchmark is reproducible.
+
+Install with `pip install .` (add `.[charts]` for plotting or `.[dev,charts]` for development). Commands: `traceledger-demo`, `traceledger-audit`, `traceledger-repair`. CI is configured for Python 3.10–3.13 with offline tests and CLI smoke checks. CI runs Ruff syntax/name checks and targeted mypy checks on the migrated telemetry, claims, config, LLM and audit modules. Full-project mypy adoption is incremental.
+
 Entry for the **Sentry Agent Tracing Challenge** (`#sentrychallenge`, DEV Community).
 
 TraceLedger takes a short draft memo made of numbered claims with one cited source
@@ -38,7 +55,7 @@ What makes it a debugging story: the repo contains **two profiles of the same
 agent** — a naive baseline (`--scenario buggy`, BEFORE) and the fixed version
 (`--scenario fixed`, AFTER) — and every run emits **real `sentry-sdk` 3.x Agent
 Tracing spans** (`gen_ai.invoke_agent` / `gen_ai.chat` / `gen_ai.execute_tool`,
-`gen_ai.usage.*` token attributes, `gen_ai.cost.*` cost attributes,
+`gen_ai.usage.*` token attributes, `traceledger.cost.*_usd` estimated-USD attributes,
 `gen_ai.conversation.id` for Conversations). The spans are captured to JSON
 locally with a custom Transport, and — as soon as `SENTRY_DSN` is set — the same
 SDK envelopes are sent to Sentry automatically through the SDK's own
@@ -119,7 +136,7 @@ SENTRY_DSN=https://<key>@<org>.ingest.sentry.io/<project> python run_demo.py --s
 ```
 
 With `SENTRY_DSN` set the same envelopes go to your project
-(`environment=tracledger-simulated`): **Dashboards → AI Agents** (Overview,
+(`environment=traceledger-simulated`): **Dashboards → AI Agents** (Overview,
 Models, Tools), the **AI Spans** view of each trace, and **Conversations**
 (each run uses one `gen_ai.conversation.id`).
 
@@ -209,24 +226,24 @@ invoke_agent TraceLedger              sentry.op=gen_ai.invoke_agent  (segment ro
   `gen_ai.conversation.id` on the scope and `sentry_sdk.new_trace()` gives each
   run its own trace. Every agent, chat and tool span in that run carries the
   conversation id, so the run replays in the **Conversations** view.
-  A demo user (`tracledger-demo`) is attached with `scope.set_user`.
+  A demo user (`traceledger-demo`) is attached with `scope.set_user`.
 * **Chat spans** carry `gen_ai.request.model`, `gen_ai.response.model`,
   `gen_ai.provider.name`, `gen_ai.system_instructions`,
   `gen_ai.tool.definitions`, `gen_ai.input.messages` / `gen_ai.output.messages`
   (Sentry `{role, parts}` format with `text` / `tool_call` /
   `tool_call_response` parts), `gen_ai.response.finish_reasons`,
   `gen_ai.usage.input_tokens` / `output_tokens` / `total_tokens`, and
-  `gen_ai.cost.input_tokens` / `output_tokens` / `total_tokens` (USD).
+  `traceledger.cost.input_usd` / `output_usd` / `total_usd` (estimated USD).
 * **Tool spans** carry `gen_ai.tool.name`, `gen_ai.tool.description`,
   `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result`, `url.full`,
   `http.request.method`, `http.response.status_code`, plus TraceLedger
-  attributes `tracledger.cache.hit`, `tracledger.http.attempts`,
-  `tracledger.url.canonical`, `tracledger.source.truncated`.
+  attributes `traceledger.cache.hit`, `traceledger.http.attempts`,
+  `traceledger.url.canonical`, `traceledger.source.truncated`.
   Failed tools set `span.status = "error"`, a low-cardinality `error.type`
   and `sentry.status.message` (this is what populates the Tool Errors widget).
 * **Root span** carries the memo's claim/verdict summary
-  (`tracledger.verdicts`, `tracledger.claims.correct`, `tracledger.citations`,
-  `tracledger.scenario`, `tracledger.finish_reason`).
+  (`traceledger.verdicts`, `traceledger.claims.correct`, `traceledger.citations`,
+  `traceledger.scenario`, `traceledger.finish_reason`).
 * **Privacy** — no real personal data is collected. Content capture is set
   explicitly with `data_collection={"gen_ai": {"inputs": True, "outputs": True}}`.
   (In SDK 3.x prompt/response content is captured by default and the old
@@ -272,7 +289,7 @@ planner does with its context differ.
 2. **Retry only transient statuses** (429, 5xx) with exponential backoff and
    `Retry-After` support; **fail fast on 404**. The 429 and 503 sources succeed
    on attempt 2; the 404 becomes a single, fast failed span (186 ms, `error.type=http_404`,
-   `tracledger.error.kind=not_found`).
+   `traceledger.error.kind=not_found`).
 3. **Focus passages instead of whole pages** — `web_fetch(url, focus=claim)`
    returns only the 1–2 sentences relevant to the claim. Tool results drop from
    9,637 max chars to 583; input tokens drop 84% to 3,633, and the largest prompt

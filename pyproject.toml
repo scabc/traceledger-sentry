@@ -1,0 +1,57 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "traceledger"
+version = "1.0.0"
+description = "Evidence-first agent tracing, reliability audit and verified policy repair"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = ["sentry-sdk>=3.0,<4"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
+
+[project.optional-dependencies]
+charts = ["matplotlib>=3.8"]
+dev = ["pytest>=8", "ruff>=0.9", "mypy>=1.13"]
+
+[project.scripts]
+traceledger-demo = "run_demo:main"
+traceledger-audit = "agent_app.audit_cli:main"
+traceledger-repair = "run_repair:main"
+
+[project.urls]
+Repository = "https://github.com/scabc/traceledger-sentry"
+
+[tool.setuptools]
+py-modules = ["run_demo", "run_repair"]
+packages = ["agent_app", "repair_lab"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+extend-exclude = ["results", "traces", "screenshots"]
+
+[tool.ruff.lint]
+# Enforce syntax/undefined-name checks first; legacy style cleanup is separate.
+select = ["E9", "F63", "F7", "F82"]
+
+[tool.mypy]
+python_version = "3.10"
+files = ["agent_app", "run_demo.py", "run_repair.py"]
+ignore_missing_imports = true
+warn_unused_configs = true
+check_untyped_defs = true
+show_error_codes = true

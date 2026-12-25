@@ -33,6 +33,27 @@ def _fmt_delta(delta_pct: Optional[float]) -> str:
     return f"{sign}{delta_pct:.1f}%"
 
 
+def _fmt_change(row: Dict[str, Any]) -> str:
+    """Use a percentage when defined, otherwise a signed absolute difference.
+
+    Older report payloads lack delta_abs; their before/after values still
+    allow the fallback. A count uses its unit so +1 is not mistaken for +1%.
+    """
+    if row["delta_pct"] is not None:
+        return _fmt_delta(row["delta_pct"])
+    delta = row.get("delta_abs", row["after"] - row["before"])
+    unit = row["unit"]
+    sign = "+" if delta > 0 else ""
+    if unit not in {"USD", "ms"} and isinstance(delta, float) and delta.is_integer():
+        delta = int(delta)
+    amount = _fmt(abs(delta), unit)
+    if delta < 0:
+        sign = "-"
+    if unit not in {"USD", "ms", ""}:
+        amount += f" {unit}"
+    return f"{sign}{amount} (absolute)"
+
+
 def write_results(runs: Dict[str, Any], out_dir: Path) -> Dict[str, Any]:
     out_dir = Path(out_dir)
     results_dir = out_dir / "results"
@@ -92,7 +113,7 @@ def render_markdown_report(payload: Dict[str, Any]) -> str:
                 label=row["label"],
                 before=_fmt(row["before"], row["unit"]),
                 after=_fmt(row["after"], row["unit"]),
-                delta=_fmt_delta(row["delta_pct"]),
+                delta=_fmt_change(row),
             )
         )
 
@@ -173,6 +194,6 @@ def print_summary(runs: Dict[str, Any]) -> None:
         for row in comp["rows"]:
             print(
                 f"    {row['label']:<26} {_fmt(row['before'], row['unit']):>16} -> "
-                f"{_fmt(row['after'], row['unit']):>16}  ({_fmt_delta(row['delta_pct'])})"
+                f"{_fmt(row['after'], row['unit']):>16}  ({_fmt_change(row)})"
             )
     print("=" * 78)

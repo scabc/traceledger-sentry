@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+<rect width="1280" height="720" fill="#eaf0e9"/>
+<g fill="#142f2e" font-family="DejaVu Sans, sans-serif">
+<text x="64" y="76" font-size="30" font-weight="bold" letter-spacing="-1.2">TraceLedger<tspan fill="#137355">.</tspan></text>
+<text x="1216" y="74" text-anchor="end" font-size="16" font-family="DejaVu Sans Mono, monospace" letter-spacing="1">OPEN SOURCE / AGENT RELIABILITY</text>
+<path d="M64 102H1216" stroke="#acbcb1"/>
+<text x="64" y="195" font-size="71" font-weight="bold" letter-spacing="-3.5">Find the waste.</text>
+<text x="64" y="283" font-size="71" font-weight="bold" fill="#136f53" letter-spacing="-3.5">Verify the fix.</text>
+<text x="67" y="328" font-size="22" fill="#4a625c">Sentry traces · Evidence-linked diagnostics · Verified policy repair</text>
+<g transform="translate(64 384)"><rect width="370" height="180" rx="4" fill="#fff"/><text x="23" y="40" font-size="15" fill="#586e68" font-family="DejaVu Sans Mono, monospace">INPUT TOKENS</text><text x="23" y="110" font-size="61" fill="#106b52" font-weight="bold">−84.2%</text><text x="23" y="150" font-size="20" fill="#506863">22,984 → 3,633</text></g>
+<g transform="translate(454 384)"><rect width="370" height="180" rx="4" fill="#fff"/><text x="23" y="40" font-size="15" fill="#586e68" font-family="DejaVu Sans Mono, monospace">EST. MODEL COST</text><text x="23" y="110" font-size="61" fill="#106b52" font-weight="bold">−70.9%</text><text x="23" y="150" font-size="20" fill="#506863">Per simulated run</text></g>
+<g transform="translate(844 384)"><rect width="372" height="180" rx="4" fill="#fff"/><text x="23" y="40" font-size="15" fill="#586e68" font-family="DejaVu Sans Mono, monospace">END-TO-END LATENCY</text><text x="23" y="110" font-size="61" fill="#106b52" font-weight="bold">−42.1%</text><text x="23" y="150" font-size="20" fill="#506863">14.18s → 8.21s</text></g>
+<path d="M64 603H1216" stroke="#acbcb1"/>
+<text x="64" y="642" fill="#48635d" font-size="16">Original simulated fixture comparison. Local SDK capture; token and cost estimates.</text>
+<text x="1216" y="642" text-anchor="end" font-size="16" fill="#48635d" font-family="DejaVu Sans Mono, monospace">CS-R1-E1062</text>
+</g></svg>

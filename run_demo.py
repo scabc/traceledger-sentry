@@ -24,16 +24,12 @@ import os
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+import sentry_sdk
 
-import sentry_sdk  # noqa: E402
-
-from agent_app.config import DEFAULT_MODEL  # noqa: E402
-from agent_app.reporting import print_summary, write_results  # noqa: E402
-from agent_app.runner import run_scenario  # noqa: E402
-from agent_app.tracing import TraceRecorder, init_tracing  # noqa: E402
+from agent_app.config import DEFAULT_MODEL
+from agent_app.reporting import print_summary, write_results
+from agent_app.runner import run_scenario
+from agent_app.tracing import TraceRecorder, init_tracing
 
 
 def parse_args(argv=None) -> argparse.Namespace:
@@ -69,8 +65,8 @@ def parse_args(argv=None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--out-dir",
-        default=str(ROOT),
-        help="directory for traces/, results/, screenshots/ (default: the project folder)",
+        default=str(Path.cwd()),
+        help="directory for traces/, results/, screenshots/ (default: the current working directory)",
     )
     parser.add_argument(
         "--no-charts",

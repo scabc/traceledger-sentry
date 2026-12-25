@@ -15,9 +15,9 @@ from typing import Any, Dict, List, Optional
 
 import sentry_sdk
 
-from .fixtures import normalize_url
+from .fixtures import fixture_url_key
+from .telemetry import CAPTURE_SCHEMA, canonical_attrs, parse_bool
 
-CAPTURE_SCHEMA = "tracledger.trace_capture.v1"
 CAPTURE_NOTICE = (
     "Local capture of real sentry-sdk 3.x Agent Tracing envelopes via a custom "
     "Transport. This is NOT a Sentry UI screenshot."
@@ -31,7 +31,7 @@ def _plain_attrs(span: dict) -> Dict[str, Any]:
             out[key] = raw["value"]
         else:
             out[key] = raw
-    return out
+    return canonical_attrs(out)
 
 
 def build_capture(
@@ -126,18 +126,18 @@ def compute_metrics(capture: dict) -> Dict[str, Any]:
     max_tool_result_chars = 0
 
     for s in tools_sorted:
-        attrs = s["attributes"]
-        attempts = int(attrs.get("tracledger.http.attempts") or 0)
+        attrs = canonical_attrs(s["attributes"])
+        attempts = int(attrs.get("traceledger.http.attempts") or 0)
         http_attempts += attempts
         retry_attempts += max(0, attempts - 1)
-        is_cache_hit = bool(attrs.get("tracledger.cache.hit"))
+        is_cache_hit = parse_bool(attrs.get("traceledger.cache.hit")) is True
         if is_cache_hit:
             cache_hits += 1
         elif attempts > 0:
             network_calls += 1
-            url = str(attrs.get("url.full") or attrs.get("tracledger.url.canonical") or "")
+            url = str(attrs.get("url.full") or attrs.get("traceledger.url.canonical") or "")
             try:
-                canonical = normalize_url(url)
+                canonical = fixture_url_key(url) or url
             except (TypeError, ValueError):
                 canonical = None
             if canonical:
@@ -158,18 +158,18 @@ def compute_metrics(capture: dict) -> Dict[str, Any]:
     tokens_by_turn: List[dict] = []
     chat_inputs: List[int] = []
     for s in sorted(chats, key=lambda x: x["start_timestamp"]):
-        attrs = s["attributes"]
+        attrs = canonical_attrs(s["attributes"])
         tin = int(attrs.get("gen_ai.usage.input_tokens") or 0)
         tout = int(attrs.get("gen_ai.usage.output_tokens") or 0)
         input_tokens += tin
         output_tokens += tout
         chat_inputs.append(tin)
-        cost_input += float(attrs.get("gen_ai.cost.input_tokens") or 0.0)
-        cost_output += float(attrs.get("gen_ai.cost.output_tokens") or 0.0)
-        cost_total += float(attrs.get("gen_ai.cost.total_tokens") or 0.0)
+        cost_input += float(attrs.get("traceledger.cost.input_usd") or 0.0)
+        cost_output += float(attrs.get("traceledger.cost.output_usd") or 0.0)
+        cost_total += float(attrs.get("traceledger.cost.total_usd") or 0.0)
         tokens_by_turn.append(
             {
-                "turn": int(attrs.get("tracledger.turn") or len(tokens_by_turn) + 1),
+                "turn": int(attrs.get("traceledger.turn") or len(tokens_by_turn) + 1),
                 "span_id": s.get("span_id"),
                 "input_tokens": tin,
                 "output_tokens": tout,
@@ -178,8 +178,8 @@ def compute_metrics(capture: dict) -> Dict[str, Any]:
         )
 
     # ---- claims / verdicts ------------------------------------------------
-    root_attrs = root["attributes"] if root else {}
-    verdicts_raw = root_attrs.get("tracledger.verdicts") or "{}"
+    root_attrs = canonical_attrs(root["attributes"]) if root else {}
+    verdicts_raw = root_attrs.get("traceledger.verdicts") or "{}"
     try:
         verdicts = json.loads(verdicts_raw) if isinstance(verdicts_raw, str) else dict(verdicts_raw)
     except ValueError:
@@ -216,12 +216,12 @@ def compute_metrics(capture: dict) -> Dict[str, Any]:
         "estimated_cost_per_1000_runs_usd": round(cost_total * 1000.0, 4),
         "total_tool_result_chars": tool_result_chars,
         "max_tool_result_chars": max_tool_result_chars,
-        "claims_total": int(root_attrs.get("tracledger.claims.total") or 0),
-        "claims_correct": int(root_attrs.get("tracledger.claims.correct") or 0),
-        "citations": int(root_attrs.get("tracledger.citations") or 0),
+        "claims_total": int(root_attrs.get("traceledger.claims.total") or 0),
+        "claims_correct": int(root_attrs.get("traceledger.claims.correct") or 0),
+        "citations": int(root_attrs.get("traceledger.citations") or 0),
         "verdicts": verdicts,
-        "turns": int(root_attrs.get("tracledger.turns") or 0),
-        "finish_reason": root_attrs.get("tracledger.finish_reason"),
+        "turns": int(root_attrs.get("traceledger.turns") or 0),
+        "finish_reason": root_attrs.get("traceledger.finish_reason"),
     }
     return metrics
 
@@ -249,7 +249,7 @@ COMPARISON_KEYS = [
 
 def pct_change(before: float, after: float) -> Optional[float]:
     if before == 0:
-        return None if after == 0 else None
+        return None
     return round((after - before) / before * 100.0, 1)
 
 
@@ -266,6 +266,7 @@ def compare_metrics(buggy: Dict[str, Any], fixed: Dict[str, Any]) -> Dict[str, A
                 "before": before,
                 "after": after,
                 "delta_pct": pct_change(float(before), float(after)),
+                "delta_abs": round(float(after) - float(before), 9),
                 "lower_is_better": lower_is_better,
                 "changed": before != after,
             }

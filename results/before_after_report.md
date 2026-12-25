@@ -18,7 +18,7 @@ _Generated 2026-12-24T13:16:00.197256+00:00 from local sentry-sdk trace captures
 | HTTP attempts | 18 | 7 | -61.1% |
 | Retry attempts | 8 | 2 | -75.0% |
 | Duplicate fetches | 5 | 0 | -100.0% |
-| Cache hits | 0 | 1 | n/a |
+| Cache hits | 0 | 1 | +1 calls (absolute) |
 | Correct verdicts | 3 | 6 | +100.0% |
 | Distinct sources cited | 2 | 4 | +100.0% |
 

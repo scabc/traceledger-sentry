@@ -19,6 +19,7 @@ exactly what differs between the buggy and fixed profiles.
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -31,7 +32,8 @@ _TRACKING_PARAM_PREFIXES = ("utm_",)
 _TRACKING_PARAMS = {"ref", "fbclid", "gclid", "mc_cid", "mc_eid", "igshid"}
 
 
-def normalize_url(url: str) -> str:
+@lru_cache(maxsize=4096)
+def _normalize_url_cached(url: str) -> str:
     """Return a canonical form of ``url`` for cache keys and dedupe checks.
 
     Rules: lowercase scheme and host, force https, drop a leading ``www.``,
@@ -68,6 +70,30 @@ def normalize_url(url: str) -> str:
     query_pairs.sort()
     query = urlencode(query_pairs)
     return urlunsplit((scheme, netloc, path, query, ""))
+
+
+def normalize_url(url: str) -> str:
+    """Normalize a URL for the known fictional fixture corpus.
+
+    Avoid retaining arbitrary large URLs in the bounded cache. This is not a
+    general network URL equivalence function.
+    """
+    if not isinstance(url, str):
+        raise ValueError("expected URL string")
+    if len(url) > 8192:
+        raise ValueError("URL exceeds maximum length")
+    return _normalize_url_cached(url)
+
+
+def fixture_url_key(url: str) -> Optional[str]:
+    """Only apply fixture equivalence to the four known fixture hosts."""
+    try:
+        host = (urlsplit(url).hostname or "").lower().removeprefix("www.")
+        if host not in {"research.fixture.dev", "docs.fixture.dev", "legacy.fixture.dev", "api.fixture.dev"}:
+            return None
+        return normalize_url(url)
+    except (TypeError, ValueError):
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -403,6 +429,11 @@ def split_sentences(text: str) -> List[str]:
     return out
 
 
+@lru_cache(maxsize=128)
+def _indexed_document(body: str) -> tuple[tuple[str, frozenset[str]], ...]:
+    return tuple((s, frozenset(_terms(s))) for s in split_sentences(body))
+
+
 def extract_passages(body: str, focus: Optional[str], max_passages: int = 2, max_chars: int = 600) -> List[str]:
     """Return the sentences of ``body`` most relevant to ``focus``.
 
@@ -414,16 +445,15 @@ def extract_passages(body: str, focus: Optional[str], max_passages: int = 2, max
     """
     if not body:
         return []
-    sentences = split_sentences(body)
+    indexed = _indexed_document(body) if len(body) <= 262144 else tuple((sent, frozenset(_terms(sent))) for sent in split_sentences(body))
     if not focus:
-        return sentences[:max_passages]
+        return [sent for sent, _ in indexed[:max_passages]]
 
     focus_terms = _terms(focus)
     numeric = {t for t in focus_terms if any(ch.isdigit() for ch in t)}
 
     scored: List[Tuple[float, int, str]] = []
-    for idx, sent in enumerate(sentences):
-        sent_terms = _terms(sent)
+    for idx, (sent, sent_terms) in enumerate(indexed):
         shared = focus_terms & sent_terms
         if not shared:
             continue

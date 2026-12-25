@@ -2,18 +2,12 @@
 
 from __future__ import annotations
 
-import sys
 import uuid
-from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-from agent_app.runner import run_scenario  # noqa: E402
-from agent_app.tracing import TraceRecorder, init_tracing  # noqa: E402
+from agent_app.runner import run_scenario
+from agent_app.tracing import TraceRecorder, init_tracing
 
 
 @pytest.fixture(scope="session")

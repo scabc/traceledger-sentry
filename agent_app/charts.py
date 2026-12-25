@@ -20,6 +20,7 @@ from matplotlib.patches import FancyBboxPatch, FancyArrowPatch, Patch
 
 from .config import PRICING_NOTE
 from .metrics import compare_metrics
+from .telemetry import canonical_attrs, parse_bool
 
 # Keep "$0.15" literal instead of matplotlib mathtext.
 plt.rcParams["text.parse_math"] = False
@@ -76,7 +77,7 @@ def _draw_waterfall_panel(ax, capture: Dict[str, Any], panel_title: str) -> None
 
     ax.set_facecolor(LIGHT_PANEL)
     for i, span in enumerate(rows):
-        attrs = span["attributes"]
+        attrs = canonical_attrs(span["attributes"])
         op = attrs.get("gen_ai.operation.name")
         status = span.get("status")
         start_s = span["start_offset_ms"] / 1000.0
@@ -91,14 +92,14 @@ def _draw_waterfall_panel(ax, capture: Dict[str, Any], panel_title: str) -> None
             label = f"chat {attrs.get('gen_ai.request.model', '')}  ({_ms_label(span['duration_ms'])})"
             text_color = "white"
         elif op == "execute_tool":
-            is_cache = bool(attrs.get("tracledger.cache.hit"))
+            is_cache = parse_bool(attrs.get("traceledger.cache.hit")) is True
             if status == "error":
                 color = COLOR_TOOL_ERR
             elif is_cache:
                 color = COLOR_CACHE
             else:
                 color = COLOR_TOOL_OK
-            attempts = int(attrs.get("tracledger.http.attempts") or 0)
+            attempts = int(attrs.get("traceledger.http.attempts") or 0)
             notes = []
             if is_cache:
                 notes.append("cache hit")
@@ -451,11 +452,11 @@ def make_architecture_diagram(buggy: Dict[str, Any], fixed: Dict[str, Any], out_
 
     _box(ax, 2, 24, 22, 25.5, "invoke_agent TraceLedger",
          "gen_ai.invoke_agent\n(segment root)\n+ gen_ai.conversation.id\n   (scope attribute)\n"
-         "+ gen_ai.input / output.messages\n+ tool definitions\n+ verdicts, citations\n+ tracledger.scenario",
+         "+ gen_ai.input / output.messages\n+ tool definitions\n+ verdicts, citations\n+ traceledger.scenario",
          face="#F3F0FF", edge="#6741D9", title_color="#2E1A70", title_size=11, body_size=8.0, body_ls=1.36)
 
     _box(ax, 27, 38, 22, 11.5, "chat gpt-4o-mini",
-         "gen_ai.chat · gen_ai.provider.name\ninput / output / total tokens\ngen_ai.cost.* in USD",
+         "gen_ai.chat · gen_ai.provider.name\ninput / output / total tokens\ntraceledger.cost.*_usd",
          face="#E7F5FF", edge="#1C7ED6", title_color="#0B4F8A", title_size=10.5, body_size=8.0, body_gap=0.5)
     _box(ax, 27, 24, 22, 11.5, "execute_tool web_fetch",
          "gen_ai.execute_tool · status=error\nhttp.* · error.type · gen_ai.tool.*\ncache.hit · http.attempts",
@@ -576,7 +577,7 @@ def make_metrics_table(buggy: Dict[str, Any], fixed: Dict[str, Any], out_path: P
     fig.text(0.03, 0.032, PRICING_NOTE, fontsize=8.0, color=LIGHT_MUTED, ha="left")
     fig.text(0.03, 0.012,
              "Latency = invoke_agent root span duration. Tokens = gen_ai.usage.* on chat spans. "
-             "Estimated cost = gen_ai.cost.* attrs (USD).",
+             "Estimated cost = traceledger.cost.*_usd attrs.",
              fontsize=8.0, color=LIGHT_MUTED, ha="left")
 
     out_path.parent.mkdir(parents=True, exist_ok=True)

@@ -196,3 +196,25 @@ def _tool_call_response_fetch_c1():
         ],
         "usage": {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120},
     }
+
+def test_live_explicit_claim_id_with_shared_source_and_paraphrased_focus():
+    def responder(idx, body):
+        if idx:
+            return _final_response("Two citations checked.")
+        response=_tool_call_response()
+        calls=[]
+        for i in range(2):
+            calls.append({"id":f"claim_{i}","type":"function","function":{"name":"web_fetch","arguments":json.dumps({"url":CLAIMS[i].cited_url,"claim_id":CLAIMS[i].id,"focus":"a model paraphrase"})}})
+        response["choices"][0]["message"]["tool_calls"]=calls
+        return response
+    server=_MockOpenAIServer(responder)
+    try:
+        client=LiveLLMClient(api_key="test-key",base_url=server.base_url,model="test-model")
+        agent=TraceLedgerAgent(config=FIXED_CONFIG,web_tool=WebTool(FixtureBackend(),FIXED_CONFIG,time_scale=0),llm=client,mode="live",model="test-model")
+        result=agent.run(conversation_id="pytest-live-shared-url")
+        assert result.verdict_summary["correct"]==2
+        assert result.verdict_summary["verdicts"]["C1"]=="supported"
+        assert result.verdict_summary["verdicts"]["C2"]=="supported"
+        assert "claim_id" in server.requests[0]["body"]["tools"][0]["function"]["parameters"]["properties"]
+    finally:
+        server.close()

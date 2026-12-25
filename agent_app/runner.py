@@ -88,7 +88,7 @@ def run_scenario(
     flush_tracing(timeout=15.0)
 
     spans = recorder.spans_for_conversation(result.conversation_id)
-    environment = f"tracledger-{mode}"
+    environment = f"traceledger-{mode}"
     capture = build_capture(
         spans,
         scenario=scenario,

@@ -167,6 +167,7 @@
         "before": 14178.951,
         "after": 8208.49,
         "delta_pct": -42.1,
+        "delta_abs": -5970.461,
         "lower_is_better": true,
         "changed": true
       },
@@ -177,6 +178,7 @@
         "before": 22984,
         "after": 3633,
         "delta_pct": -84.2,
+        "delta_abs": -19351.0,
         "lower_is_better": true,
         "changed": true
       },
@@ -187,6 +189,7 @@
         "before": 683,
         "after": 959,
         "delta_pct": 40.4,
+        "delta_abs": 276.0,
         "lower_is_better": true,
         "changed": true
       },
@@ -197,6 +200,7 @@
         "before": 23667,
         "after": 4592,
         "delta_pct": -80.6,
+        "delta_abs": -19075.0,
         "lower_is_better": true,
         "changed": true
       },
@@ -207,6 +211,7 @@
         "before": 0.003858,
         "after": 0.001121,
         "delta_pct": -70.9,
+        "delta_abs": -0.002737,
         "lower_is_better": true,
         "changed": true
       },
@@ -217,6 +222,7 @@
         "before": 10,
         "after": 6,
         "delta_pct": -40.0,
+        "delta_abs": -4.0,
         "lower_is_better": true,
         "changed": true
       },
@@ -227,6 +233,7 @@
         "before": 3,
         "after": 1,
         "delta_pct": -66.7,
+        "delta_abs": -2.0,
         "lower_is_better": true,
         "changed": true
       },
@@ -237,6 +244,7 @@
         "before": 18,
         "after": 7,
         "delta_pct": -61.1,
+        "delta_abs": -11.0,
         "lower_is_better": true,
         "changed": true
       },
@@ -247,6 +255,7 @@
         "before": 8,
         "after": 2,
         "delta_pct": -75.0,
+        "delta_abs": -6.0,
         "lower_is_better": true,
         "changed": true
       },
@@ -257,6 +266,7 @@
         "before": 5,
         "after": 0,
         "delta_pct": -100.0,
+        "delta_abs": -5.0,
         "lower_is_better": true,
         "changed": true
       },
@@ -267,6 +277,7 @@
         "before": 0,
         "after": 1,
         "delta_pct": null,
+        "delta_abs": 1.0,
         "lower_is_better": false,
         "changed": true
       },
@@ -277,6 +288,7 @@
         "before": 3,
         "after": 6,
         "delta_pct": 100.0,
+        "delta_abs": 3.0,
         "lower_is_better": false,
         "changed": true
       },
@@ -287,6 +299,7 @@
         "before": 2,
         "after": 4,
         "delta_pct": 100.0,
+        "delta_abs": 2.0,
         "lower_is_better": false,
         "changed": true
       }
@@ -299,6 +312,7 @@
         "before": 14178.951,
         "after": 8208.49,
         "delta_pct": -42.1,
+        "delta_abs": -5970.461,
         "lower_is_better": true,
         "changed": true
       },
@@ -309,6 +323,7 @@
         "before": 22984,
         "after": 3633,
         "delta_pct": -84.2,
+        "delta_abs": -19351.0,
         "lower_is_better": true,
         "changed": true
       },
@@ -319,6 +334,7 @@
         "before": 683,
         "after": 959,
         "delta_pct": 40.4,
+        "delta_abs": 276.0,
         "lower_is_better": true,
         "changed": true
       },
@@ -329,6 +345,7 @@
         "before": 23667,
         "after": 4592,
         "delta_pct": -80.6,
+        "delta_abs": -19075.0,
         "lower_is_better": true,
         "changed": true
       },
@@ -339,6 +356,7 @@
         "before": 0.003858,
         "after": 0.001121,
         "delta_pct": -70.9,
+        "delta_abs": -0.002737,
         "lower_is_better": true,
         "changed": true
       },
@@ -349,6 +367,7 @@
         "before": 10,
         "after": 6,
         "delta_pct": -40.0,
+        "delta_abs": -4.0,
         "lower_is_better": true,
         "changed": true
       },
@@ -359,6 +378,7 @@
         "before": 3,
         "after": 1,
         "delta_pct": -66.7,
+        "delta_abs": -2.0,
         "lower_is_better": true,
         "changed": true
       },
@@ -369,6 +389,7 @@
         "before": 18,
         "after": 7,
         "delta_pct": -61.1,
+        "delta_abs": -11.0,
         "lower_is_better": true,
         "changed": true
       },
@@ -379,6 +400,7 @@
         "before": 8,
         "after": 2,
         "delta_pct": -75.0,
+        "delta_abs": -6.0,
         "lower_is_better": true,
         "changed": true
       },
@@ -389,6 +411,7 @@
         "before": 5,
         "after": 0,
         "delta_pct": -100.0,
+        "delta_abs": -5.0,
         "lower_is_better": true,
         "changed": true
       },
@@ -399,6 +422,7 @@
         "before": 0,
         "after": 1,
         "delta_pct": null,
+        "delta_abs": 1.0,
         "lower_is_better": false,
         "changed": true
       },
@@ -409,6 +433,7 @@
         "before": 3,
         "after": 6,
         "delta_pct": 100.0,
+        "delta_abs": 3.0,
         "lower_is_better": false,
         "changed": true
       },
@@ -419,6 +444,7 @@
         "before": 2,
         "after": 4,
         "delta_pct": 100.0,
+        "delta_abs": 2.0,
         "lower_is_better": false,
         "changed": true
       }

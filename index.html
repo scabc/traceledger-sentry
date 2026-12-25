@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="TraceLedger — evidence-first debugging and repair for AI agents. Explore local SDK traces, diagnosis and verified policy repair.">
+<meta property="og:title" content="TraceLedger | Find the waste. Verify the fix.">
+<meta property="og:description" content="AI agent reliability: evidence, diagnosis and regression gates.">
+<meta property="og:image" content="assets/social-preview.png">
+<title>TraceLedger / Agent Reliability</title>
+<style>
+:root{--paper:#eef2ed;--surface:#fff;--ink:#122d2d;--muted:#455e5b;--line:#ccd7ce;--green:#106b52;--mint:#d8edc8;--hot:#ad3829}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.6 system-ui,sans-serif}
+a{color:inherit;text-decoration:none}a:focus-visible{outline:3px solid var(--green);outline-offset:4px}
+main{max-width:1160px;margin:auto;padding:30px 32px 70px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:18px;border-bottom:1px solid var(--line)}
+.brand{font-size:25px;letter-spacing:-.055em;font-weight:750}.brand b{color:var(--green)}
+nav{display:flex;flex-wrap:wrap;gap:16px;align-items:center;font-size:13px}
+nav a:hover,footer a:hover{text-decoration:underline}
+.eyebrow,.serial,.metric span{font:12px/1.6 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.hero{display:grid;grid-template-columns:1.5fr 1fr;gap:64px;align-items:end;padding:60px 0 32px}
+h1{font-size:clamp(43px,7vw,80px);letter-spacing:-.065em;line-height:1.02;margin:12px 0 18px;max-width:770px}
+h1 em{font-style:normal;color:var(--green)}.ko{font-size:20px;letter-spacing:-.03em;line-height:1.48;margin-bottom:12px}
+.desc{color:var(--muted);font-size:15px;margin:0 0 24px}.button{display:inline-flex;align-items:center;justify-content:space-between;gap:24px;color:white;background:var(--ink);padding:13px 18px;border-radius:4px}
+.button:hover{background:var(--green)}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--line);border:1px solid var(--line)}
+.metric{background:var(--surface);padding:22px}.metric strong{display:block;font-size:clamp(31px,4vw,49px);line-height:1.2;letter-spacing:-.055em;color:var(--green)}
+.metric small{color:var(--muted)}.sectionhead{display:flex;align-items:end;justify-content:space-between;gap:18px;margin:52px 0 16px}
+h2{font-size:28px;letter-spacing:-.04em;margin:0;line-height:1.2}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.card{background:var(--surface);border:1px solid var(--line);padding:24px;min-height:260px;display:flex;flex-direction:column;gap:12px}
+.card:hover{border-color:var(--green)}.card h3{font-size:23px;letter-spacing:-.04em;line-height:1.2;margin:0}
+.card p{color:var(--muted);margin:0;flex:1}.card strong{font-size:14px;color:var(--green);margin-top:8px}
+.viz{height:49px;display:flex;align-items:center;gap:5px}.viz i{height:10px;background:var(--green);display:block;flex:1}.viz i:nth-child(2n){background:#7cae93}.viz i:nth-child(3n){background:#d7b190}.viz.v2 i{height:27px;border-radius:2px}.viz.v3 i{height:29px}.viz.v3 i:first-child{background:#deaf9c}.viz.v3 i:last-child{background:var(--mint)}
+.preview{width:100%;display:block;border:1px solid var(--line);margin-top:12px}
+footer{border-top:1px solid var(--line);margin-top:42px;padding-top:20px;font-size:12px;color:var(--muted)}
+@media(max-width:760px){main{padding:22px 16px 45px}.hero{grid-template-columns:1fr;gap:14px;padding:36px 0 24px}.cards{grid-template-columns:1fr}.card{min-height:0}.metrics .metric{padding:12px}.metric span{font-size:10px}.metric small{font-size:11px}.sectionhead{margin-top:32px}nav{gap:10px}.brand{font-size:21px}}
+</style></head>
+<body><main>
+<header><a class="brand" href="index.html">TraceLedger<b>.</b></a><nav><a href="docs/AUDIT.ko.md">한국어</a><a href="docs/AUDIT.zh-CN.md">中文</a><a href="docs/AUDIT.ja.md">日本語</a><a href="docs/AUDIT.en.md">EN</a><a href="https://github.com/scabc/traceledger-sentry">GitHub ↗</a></nav></header>
+<section class="hero"><div><div class="eyebrow">AGENT RELIABILITY / OPEN SOURCE / CS-R1-E1062</div><h1>Find the waste.<br><em>Verify the fix.</em></h1></div>
+<div><p class="ko" lang="ko">에이전트의 중복 호출과 404 오류를 찾아내고, 수정 결과까지 검증합니다.</p><p class="desc">Inspect actual locally captured Sentry SDK spans, discover evidence-linked failures, and validate a policy repair before applying it.</p><a class="button" href="results/reliability-audit.html">Explore the reliability audit <span>↗</span></a></div></section>
+<section class="metrics" aria-label="Original challenge baseline"><div class="metric"><span>Input tokens</span><strong>−84.2%</strong><small>22,984 → 3,633</small></div><div class="metric"><span>Estimated cost</span><strong>−70.9%</strong><small>$0.003858 → $0.001121</small></div><div class="metric"><span>Latency</span><strong>−42.1%</strong><small>14.18s → 8.21s</small></div></section>
+<div class="sectionhead"><h2>Follow the evidence.</h2><span class="serial">01 — 03 / INTERACTIVE</span></div>
+<section class="cards">
+<a class="card" href="results/dashboard.html"><span class="serial">01 / TRACE</span><div class="viz" aria-hidden="true"><i style="flex:2"></i><i></i><i></i><i style="flex:1.6"></i><i></i><i></i></div><h3>Compare runs</h3><p>Read the captured timing, tool calls, tokens and verdicts in the original fixture experiment.</p><strong>Open trace dashboard ↗</strong></a>
+<a class="card" href="results/reliability-audit.html"><span class="serial">02 / DIAGNOSE</span><div class="viz v2" aria-hidden="true"><i style="flex:5"></i><i style="flex:4"></i><i style="flex:3"></i></div><h3>Find root causes</h3><p>Filter diagnosis by severity, inspect evidence span IDs and see recommended repairs.</p><strong>Open diagnostic report ↗</strong></a>
+<a class="card" href="results/repair-example/repair-report.html"><span class="serial">03 / VERIFY</span><div class="viz v3" aria-hidden="true"><i></i><span>→</span><i></i></div><h3>Validate a repair</h3><p>Review the generated source-policy diff, same-workload replay and regression verdict.</p><strong>Open repair lab ↗</strong></a>
+</section>
+<div class="sectionhead"><h2>Real local capture, not a fabricated dashboard.</h2></div>
+<img class="preview" src="screenshots/01_trace_waterfall_comparison.png" alt="Before and after trace waterfall from locally captured Sentry SDK spans">
+<footer>Original challenge metrics use scripted model turns and fictional fixture sources; token and cost figures are estimates, latency varies. Repair lab supports a bounded fixture-policy adapter, not arbitrary autonomous repository repair. <a href="https://cheotseon.com/expo/booth/entry-my2rdczn-0188m">Visit the CHEOTSEON exhibition booth ↗</a></footer>
+</main></body></html>

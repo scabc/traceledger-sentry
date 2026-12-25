@@ -1,8 +1,337 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TraceLedger | Run intelligence</title><style>
-:root{--ink:#18252b;--muted:#52656c;--page:#f3f5f1;--line:#d9dfd9;--teal:#127565;--blue:#5577ad;--red:#b9463a}*{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--ink);font:15px/1.55 system-ui,sans-serif}main{max-width:1260px;margin:auto;padding:42px 32px 70px}.mast{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:14px}.brand{font-weight:750;letter-spacing:-.04em;font-size:24px}.eyebrow,.section-head>span,.mode{font:12px/1.4 ui-monospace,monospace;letter-spacing:.08em;color:var(--muted);text-transform:uppercase}.hero{padding:46px 0 28px}h1{font-size:clamp(34px,6vw,64px);line-height:1.02;letter-spacing:-.055em;margin:8px 0 16px;max-width:770px}.hero p{max-width:720px;color:var(--muted);margin:0}.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:0 0 30px}.kpi,.panel,.lane{border:1px solid var(--line);background:white;border-radius:12px}.kpi{padding:22px;min-width:0}.kpi span,.kpi small{display:block;color:var(--muted)}.kpi strong{font-size:clamp(21px,3vw,37px);letter-spacing:-.045em;display:block;margin:8px 0 4px}.kpi small{color:var(--teal)}.panel{margin:20px 0;padding:24px}.section-head{margin-bottom:20px}h2{font-size:26px;letter-spacing:-.035em;margin:4px 0}h3{font-size:21px;margin:4px 0}.lanes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.lane{padding:17px;min-width:0}.lane code{font-size:10px;overflow-wrap:anywhere;color:var(--muted)}.scale{display:flex;justify-content:space-between;margin:16px 0 6px;color:var(--muted);font:10px ui-monospace,monospace}.span{padding:6px 0;border-bottom:1px solid #edf0ed}summary{cursor:pointer}.span summary{display:grid;grid-template-columns:1fr auto;gap:4px;font-size:12px;align-items:center}.duration{color:var(--muted);font:11px ui-monospace,monospace}.track{position:relative;height:9px;grid-column:1/-1;background:repeating-linear-gradient(to right,#f3f5f3 0,#f3f5f3 calc(25% - 1px),#dfe4df calc(25% - 1px),#dfe4df 25%);border-radius:3px;overflow:hidden}.bar{height:100%;position:absolute;min-width:1px;border-radius:2px}.root{background:#303f48}.model{background:var(--blue)}.tool{background:var(--teal)}.failed{background:var(--red)}.span-detail{font-size:11px;color:var(--muted);padding:8px 0;overflow-wrap:anywhere}.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;text-align:left;min-width:540px}th,td{padding:12px;border-bottom:1px solid var(--line);vertical-align:top}thead th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}tbody th{font-weight:550}td{font-variant-numeric:tabular-nums}.claim-id{font:11px ui-monospace,monospace;display:block;color:var(--muted)}.badge{font-size:11px;padding:3px 7px;border-radius:5px;background:#ebefed;white-space:nowrap;display:inline-block}.supported{background:#e1f0e7;color:#126346}.contradicted{background:#fbe9e5;color:#9f312a}.unsupported{background:#fff2d4;color:#856014}.unavailable,.unverified{color:#506069}.report{margin-top:14px;padding:12px;border:1px solid var(--line);border-radius:8px}pre{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted);font:12px/1.6 ui-monospace,monospace}footer{font-size:12px;color:var(--muted);border-top:1px solid var(--line);padding-top:18px;margin-top:30px}@media(max-width:800px){main{padding:22px 16px 45px}.kpis{grid-template-columns:repeat(2,1fr)}.lanes{grid-template-columns:1fr}.panel{padding:16px}}@media(prefers-reduced-motion:no-preference){summary:focus-visible{outline:2px solid var(--teal)}}
-</style></head><body><main><div class="mast"><div class="brand">TraceLedger<span style="color:var(--teal)">.</span></div><div class="mode">simulated · SDK capture</div></div>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>TraceLedger | Run intelligence</title><style>
+
+/* Shared report primitives; each view supplies its own palette and spacing. */
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    color: var(--ink);
+}
+
+main {
+    margin: auto;
+}
+
+.brand {
+    font-size: 24px;
+}
+
+summary {
+    cursor: pointer;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+}
+
+footer {
+    color: var(--muted);
+}
+
+:root {
+    --ink: #18252b;
+    --muted: #52656c;
+    --page: #f3f5f1;
+    --line: #d9dfd9;
+    --teal: #127565;
+    --blue: #5577ad;
+    --red: #b9463a;
+}
+
+body {
+    background: var(--page);
+    font: 15px/1.55 system-ui,sans-serif;
+}
+
+main {
+    max-width: 1260px;
+    padding: 42px 32px 70px;
+}
+
+.mast {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 14px;
+}
+
+.brand {
+    font-weight: 750;
+    letter-spacing: -.04em;
+}
+
+.eyebrow,.section-head>span,.mode {
+    font: 12px/1.4 ui-monospace,monospace;
+    letter-spacing: .08em;
+    color: var(--muted);
+    text-transform: uppercase;
+}
+
+.hero {
+    padding: 46px 0 28px;
+}
+
+h1 {
+    font-size: clamp(34px,6vw,64px);
+    line-height: 1.02;
+    letter-spacing: -.055em;
+    margin: 8px 0 16px;
+    max-width: 770px;
+}
+
+.hero p {
+    max-width: 720px;
+    color: var(--muted);
+    margin: 0;
+}
+
+.kpis {
+    display: grid;
+    grid-template-columns: repeat(4,1fr);
+    gap: 12px;
+    margin: 0 0 30px;
+}
+
+.kpi,.panel,.lane {
+    border: 1px solid var(--line);
+    background: white;
+    border-radius: 12px;
+}
+
+.kpi {
+    padding: 22px;
+    min-width: 0;
+}
+
+.kpi span,.kpi small {
+    display: block;
+    color: var(--muted);
+}
+
+.kpi strong {
+    font-size: clamp(21px,3vw,37px);
+    letter-spacing: -.045em;
+    display: block;
+    margin: 8px 0 4px;
+}
+
+.kpi small {
+    color: var(--teal);
+}
+
+.panel {
+    margin: 20px 0;
+    padding: 24px;
+}
+
+.section-head {
+    margin-bottom: 20px;
+}
+
+h2 {
+    font-size: 26px;
+    letter-spacing: -.035em;
+    margin: 4px 0;
+}
+
+h3 {
+    font-size: 21px;
+    margin: 4px 0;
+}
+
+.lanes {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: 14px;
+}
+
+.lane {
+    padding: 17px;
+    min-width: 0;
+}
+
+.lane code {
+    font-size: 10px;
+    overflow-wrap: anywhere;
+    color: var(--muted);
+}
+
+.scale {
+    display: flex;
+    justify-content: space-between;
+    margin: 16px 0 6px;
+    color: var(--muted);
+    font: 10px ui-monospace,monospace;
+}
+
+.span {
+    padding: 6px 0;
+    border-bottom: 1px solid #edf0ed;
+}
+
+.span summary {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 4px;
+    font-size: 12px;
+    align-items: center;
+}
+
+.duration {
+    color: var(--muted);
+    font: 11px ui-monospace,monospace;
+}
+
+.track {
+    position: relative;
+    height: 9px;
+    grid-column: 1/-1;
+    background: repeating-linear-gradient(to right,#f3f5f3 0,#f3f5f3 calc(25% - 1px),#dfe4df calc(25% - 1px),#dfe4df 25%);
+    border-radius: 3px;
+    overflow: hidden;
+}
+
+.bar {
+    height: 100%;
+    position: absolute;
+    min-width: 1px;
+    border-radius: 2px;
+}
+
+.root {
+    background: #303f48;
+}
+
+.model {
+    background: var(--blue);
+}
+
+.tool {
+    background: var(--teal);
+}
+
+.failed {
+    background: var(--red);
+}
+
+.span-detail {
+    font-size: 11px;
+    color: var(--muted);
+    padding: 8px 0;
+    overflow-wrap: anywhere;
+}
+
+.scroll {
+    overflow-x: auto;
+}
+
+table {
+    min-width: 540px;
+}
+
+th,td {
+    padding: 12px;
+    border-bottom: 1px solid var(--line);
+    vertical-align: top;
+}
+
+thead th {
+    font-size: 11px;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+tbody th {
+    font-weight: 550;
+}
+
+td {
+    font-variant-numeric: tabular-nums;
+}
+
+.claim-id {
+    font: 11px ui-monospace,monospace;
+    display: block;
+    color: var(--muted);
+}
+
+.badge {
+    font-size: 11px;
+    padding: 3px 7px;
+    border-radius: 5px;
+    background: #ebefed;
+    white-space: nowrap;
+    display: inline-block;
+}
+
+.supported {
+    background: #e1f0e7;
+    color: #126346;
+}
+
+.contradicted {
+    background: #fbe9e5;
+    color: #9f312a;
+}
+
+.unsupported {
+    background: #fff2d4;
+    color: #856014;
+}
+
+.unavailable,.unverified {
+    color: #506069;
+}
+
+.report {
+    margin-top: 14px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
+
+pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--muted);
+    font: 12px/1.6 ui-monospace,monospace;
+}
+
+footer {
+    font-size: 12px;
+    border-top: 1px solid var(--line);
+    padding-top: 18px;
+    margin-top: 30px;
+}
+
+@media(max-width:800px) {
+    main {
+        padding: 22px 16px 45px;
+    }
+    .kpis {
+        grid-template-columns: repeat(2,1fr);
+    }
+    .lanes {
+        grid-template-columns: 1fr;
+    }
+    .panel {
+        padding: 16px;
+    }
+}
+
+@media(prefers-reduced-motion:no-preference) {
+    summary:focus-visible {
+        outline: 2px solid var(--teal);
+    }
+}
+</style></head><body><main><p style="font-size:12px;margin:8px 0 0"><a href="../index.html">← Demo overview</a> · <a href="https://cheotseon.com/expo/booth/entry-my2rdczn-0188m">Return to exhibition booth ↗</a></p><div class="mast"><div class="brand">TraceLedger<span style="color:var(--teal)">.</span></div><div class="mode">simulated · SDK capture</div></div>
 <div class="hero"><div class="eyebrow">Citation integrity / run intelligence</div><h1>A trace is a story.<br>Evidence makes it true.</h1><p>Inspect the actual local Sentry SDK span captures. Compare resource use, trace tool failures, and examine each claim against the bundled fictional fixture corpus.</p></div>
 <div class="kpis"><article class="kpi"><span>Run time</span><strong>8,208 ms</strong><small>-42.1% vs before</small></article><article class="kpi"><span>Total tokens</span><strong>4,592</strong><small>-80.6% vs before</small></article><article class="kpi"><span>Est. model cost</span><strong>$0.001121</strong><small>-70.9% vs before</small></article><article class="kpi"><span>Correct verdicts</span><strong>6 / 6</strong><small>+100.0% vs before</small></article></div>
 <section class="panel"><div class="section-head"><span>01 / TRACE</span><h2>One timeline, two profiles</h2><p>Shared time scale · select any row for details · <span style="color:var(--blue)">■ model</span> <span style="color:var(--teal)">■ tool</span> <span style="color:var(--red)">■ error</span></p></div><div class="lanes"><section class="lane"><header><span class="eyebrow">01 / BEFORE</span><h3>Buggy</h3><code>dcc6eb617b8748ca956b8e84b89128b0</code></header><div class="scale"><span>0 ms</span><span>14,179 ms</span></div><details class="span"><summary><span>invoke_agent TraceLedger</span><span class="duration">14,179 ms</span><span class="track"><span class="bar root" style="left:0.0000%;width:100.0000%"></span></span></summary><div class="span-detail"><br>Span: <code>ad52dd45f398c63b</code><br></div></details><details class="span"><summary><span>chat gpt-4o-mini</span><span class="duration">1,351 ms</span><span class="track"><span class="bar model" style="left:0.0008%;width:9.5302%"></span></span></summary><div class="span-detail">549 input tokens · 181 output tokens<br>Span: <code>a689c124c54438c7</code><br></div></details><details class="span"><summary><span>execute_tool web_fetch</span><span class="duration">411 ms</span><span class="track"><span class="bar tool" style="left:9.5367%;width:2.8974%"></span></span></summary><div class="span-detail">1 HTTP attempts · no cache hit<br>Span: <code>b9bf53bbcf2f0548</code><br>http://www.research.fixture.dev/reports/agent-observability-2026/?utm_source=newsletter#latency</div></details><details class="span"><summary><span>execute_tool web_fetch</span><span class="duration">411 ms</span><span class="track"><span class="bar tool" style="left:12.4355%;width:2.8972%"></span></span></summary><div class="span-detail">1 HTTP attempts · no cache hit<br>Span: <code>b7435219b27a6197</code><br>https://research.fixture.dev/reports/agent-observability-2026/</div></details><details class="span"><summary><span>execute_tool web_fetch</span><span class="duration">215 ms</span><span class="track"><span class="bar tool" style="left:15.3339%;width:1.5153%"></span></span></summary><div class="span-detail">1 HTTP attempts · no cache hit<br>Span: <code>bd5d98c5525da6ce</code><br>https://docs.fixture.dev/guides/caching-best-practices</div></details><details class="span"><summary><span>execute_tool web_fetch</span><span class="duration">1,157 ms</span><span class="track"><span class="bar failed" style="left:16.8504%;width:8.1565%"></span></span></summary><div class="span-detail">3 HTTP attempts · no cache hit · ToolExecutionError<br>Span: <code>ba546bbe4b7b3055</code><br>https://legacy.fixture.dev/2024/agent-costs</div></details><details class="span"><summary><span>chat gpt-4o-mini</span><span class="duration">1,728 ms</span><span class="track"><span class="bar model" style="left:25.0098%;width:12.1850%"></span></span></summary><div class="span-detail">6,102 input tokens · 123 output tokens<br>Span: <code>b004cc84345921bf</code><br></div></details><details class="span"><summary><span>execute_tool web_fetch</span><span class="duration">1,157 ms</span><span class="track"><span class="bar failed" style="left:37.1962%;width:8.1565%"></span></span></summary><div class="span-detail">3 HTTP attempts · no cache hit · ToolExecutionError<br>Span: <code>874a2f3e795f2fa2</code><br>https://legacy.fixture.dev/2024/agent-costs</div></details><details class="span"><summary><span>execute_tool web_fetch</span><span class="duration">675 ms</span><span class="track"><span class="bar tool" style="left:45.3541%;width:4.7620%"></span></span></summary><div class="span-detail">2 HTTP attempts · no cache hit<br>Span: <code>a05d60b2e268908a</code><br>https://api.fixture.dev/metrics/token-usage</div></details><details class="span"><summary><span>execute_tool web_fetch</span><span class="duration">673 ms</span><span class="track"><span class="bar tool" style="left:50.1174%;width:4.7470%"></span></span></summary><div class="span-detail">2 HTTP attempts · no cache hit<br>Span: <code>8a510db8b7ad66a6</code><br>https://api.fixture.dev/metrics/tool-errors</div></details><details class="span"><summary><span>chat gpt-4o-mini</span><span class="duration">1,842 ms</span><span class="track"><span class="bar model" style="left:54.8671%;width:12.9913%"></span></span></summary><div class="span-detail">6,638 input tokens · 133 output tokens<br>Span: <code>96d8b5f024b1c8d7</code><br></div></details><details class="span"><summary><span>execute_tool web_fetch</span><span class="duration">1,157 ms</span><span class="track"><span class="bar failed" style="left:67.8598%;width:8.1567%"></span></span></summary><div class="span-detail">3 HTTP attempts · no cache hit · ToolExecutionError<br>Span: <code>905ba8a673ce60c7</code><br>https://legacy.fixture.dev/2024/agent-costs</div></details><details class="span"><summary><span>execute_tool web_fetch</span><span class="duration">411 ms</span><span class="track"><span class="bar tool" style="left:76.0180%;width:2.8966%"></span></span></summary><div class="span-detail">1 HTTP attempts · no cache hit<br>Span: <code>85ce8bcbd32925dc</code><br>https://research.fixture.dev/reports/agent-observability-2026#latency</div></details><details class="span"><summary><span>execute_tool web_fetch</span><span class="duration">215 ms</span><span class="track"><span class="bar tool" style="left:78.9157%;width:1.5155%"></span></span></summary><div class="span-detail">1 HTTP attempts · no cache hit<br>Span: <code>8522704f1acf4f84</code><br>https://docs.fixture.dev/guides/caching-best-practices/</div></details><details class="span"><summary><span>chat gpt-4o-mini</span><span class="duration">2,774 ms</span><span class="track"><span class="bar model" style="left:80.4343%;width:19.5639%"></span></span></summary><div class="span-detail">9,695 input tokens · 246 output tokens<br>Span: <code>8a435b41aeacc301</code><br></div></details></section><section class="lane"><header><span class="eyebrow">02 / AFTER</span><h3>Fixed</h3><code>db3798ba746f4585bd3478d2f4f98c5e</code></header><div class="scale"><span>0 ms</span><span>14,179 ms</span></div><details class="span"><summary><span>invoke_agent TraceLedger</span><span class="duration">8,208 ms</span><span class="track"><span class="bar root" style="left:0.0000%;width:57.8921%"></span></span></summary><div class="span-detail"><br>Span: <code>b871fc1e583aeec6</code><br></div></details><details class="span"><summary><span>chat gpt-4o-mini</span><span class="duration">1,461 ms</span><span class="track"><span class="bar model" style="left:0.0005%;width:10.3054%"></span></span></summary><div class="span-detail">549 input tokens · 203 output tokens<br>Span: <code>929ae7c15c90383a</code><br></div></details><details class="span"><summary><span>execute_tool web_fetch</span><span class="duration">412 ms</span><span class="track"><span class="bar tool" style="left:10.3073%;width:2.9082%"></span></span></summary><div class="span-detail">1 HTTP attempts · no cache hit<br>Span: <code>bf5400f76a7a3457</code><br>https://research.fixture.dev/reports/agent-observability-2026</div></details><details class="span"><summary><span>execute_tool web_fetch</span><span class="duration">3 ms</span><span class="track"><span class="bar tool" style="left:13.2165%;width:0.0204%"></span></span></summary><div class="span-detail">0 HTTP attempts · cache hit<br>Span: <code>94482149e9e5016b</code><br>https://research.fixture.dev/reports/agent-observability-2026</div></details><details class="span"><summary><span>execute_tool web_fetch</span><span class="duration">215 ms</span><span class="track"><span class="bar tool" style="left:13.2374%;width:1.5172%"></span></span></summary><div class="span-detail">1 HTTP attempts · no cache hit<br>Span: <code>9b42a7f7b8d71964</code><br>https://docs.fixture.dev/guides/caching-best-practices</div></details><details class="span"><summary><span>chat gpt-4o-mini</span><span class="duration">1,418 ms</span><span class="track"><span class="bar model" style="left:14.7561%;width:10.0038%"></span></span></summary><div class="span-detail">1,234 input tokens · 178 output tokens<br>Span: <code>b1392cd75734eba7</code><br></div></details><details class="span"><summary><span>execute_tool web_fetch</span><span class="duration">186 ms</span><span class="track"><span class="bar failed" style="left:24.7612%;width:1.3084%"></span></span></summary><div class="span-detail">1 HTTP attempts · no cache hit · http_404<br>Span: <code>b2b9f5dbcc1a0a49</code><br>https://legacy.fixture.dev/2024/agent-costs</div></details><details class="span"><summary><span>execute_tool web_fetch</span><span class="duration">525 ms</span><span class="track"><span class="bar tool" style="left:26.0708%;width:3.7056%"></span></span></summary><div class="span-detail">2 HTTP attempts · no cache hit<br>Span: <code>8d7766f4af43e0ee</code><br>https://api.fixture.dev/metrics/token-usage</div></details><details class="span"><summary><span>execute_tool web_fetch</span><span class="duration">493 ms</span><span class="track"><span class="bar tool" style="left:29.7775%;width:3.4787%"></span></span></summary><div class="span-detail">2 HTTP attempts · no cache hit<br>Span: <code>93d82bfa6e0d4a4d</code><br>https://api.fixture.dev/metrics/tool-errors</div></details><details class="span"><summary><span>chat gpt-4o-mini</span><span class="duration">3,492 ms</span><span class="track"><span class="bar model" style="left:33.2580%;width:24.6315%"></span></span></summary><div class="span-detail">1,850 input tokens · 578 output tokens<br>Span: <code>92eeca2475e7bbcb</code><br></div></details></section></div></section>
@@ -60,5 +389,5 @@ Verified sources cited: 4
 - https://api.fixture.dev/metrics/token-usage
 - https://api.fixture.dev/metrics/tool-errors
 - https://docs.fixture.dev/guides/caching-best-practices
-- https://research.fixture.dev/reports/agent-observability-2026</pre></details></section><section class="panel"><div class="section-head"><span>03 / COMPARISON</span><h2>Measured changes</h2></div><div class="scroll"><table><thead><tr><th>Metric</th><th>Before</th><th>After</th><th>Change</th></tr></thead><tbody><tr><th>End-to-end latency</th><td>14,179 ms</td><td>8,208 ms</td><td>-42.1%</td></tr><tr><th>Input tokens</th><td>22,984</td><td>3,633</td><td>-84.2%</td></tr><tr><th>Output tokens</th><td>683</td><td>959</td><td>+40.4%</td></tr><tr><th>Total tokens</th><td>23,667</td><td>4,592</td><td>-80.6%</td></tr><tr><th>Estimated cost</th><td>$0.003858</td><td>$0.001121</td><td>-70.9%</td></tr><tr><th>Tool calls</th><td>10</td><td>6</td><td>-40.0%</td></tr><tr><th>Failed tool calls</th><td>3</td><td>1</td><td>-66.7%</td></tr><tr><th>HTTP attempts</th><td>18</td><td>7</td><td>-61.1%</td></tr><tr><th>Retry attempts</th><td>8</td><td>2</td><td>-75.0%</td></tr><tr><th>Duplicate fetches</th><td>5</td><td>0</td><td>-100.0%</td></tr><tr><th>Cache hits</th><td>0</td><td>1</td><td>n/a</td></tr><tr><th>Correct verdicts</th><td>3</td><td>6</td><td>+100.0%</td></tr><tr><th>Distinct sources cited</th><td>2</td><td>4</td><td>+100.0%</td></tr></tbody></table></div></section>
-<footer>Local capture of real sentry-sdk 3.x Agent Tracing envelopes via a custom Transport. This is NOT a Sentry UI screenshot.<br>Simulated mode uses scripted model calls and fictional fixture pages; token and cost figures are estimates. Live mode uses reported provider usage with the fixture corpus.</footer></main></body></html>
+- https://research.fixture.dev/reports/agent-observability-2026</pre></details></section><section class="panel"><div class="section-head"><span>03 / COMPARISON</span><h2>Measured changes</h2></div><div class="scroll"><table><thead><tr><th>Metric</th><th>Before</th><th>After</th><th>Change</th></tr></thead><tbody><tr><th>End-to-end latency</th><td>14,179 ms</td><td>8,208 ms</td><td>-42.1%</td></tr><tr><th>Input tokens</th><td>22,984</td><td>3,633</td><td>-84.2%</td></tr><tr><th>Output tokens</th><td>683</td><td>959</td><td>+40.4%</td></tr><tr><th>Total tokens</th><td>23,667</td><td>4,592</td><td>-80.6%</td></tr><tr><th>Estimated cost</th><td>$0.003858</td><td>$0.001121</td><td>-70.9%</td></tr><tr><th>Tool calls</th><td>10</td><td>6</td><td>-40.0%</td></tr><tr><th>Failed tool calls</th><td>3</td><td>1</td><td>-66.7%</td></tr><tr><th>HTTP attempts</th><td>18</td><td>7</td><td>-61.1%</td></tr><tr><th>Retry attempts</th><td>8</td><td>2</td><td>-75.0%</td></tr><tr><th>Duplicate fetches</th><td>5</td><td>0</td><td>-100.0%</td></tr><tr><th>Cache hits</th><td>0</td><td>1</td><td>+1 calls (absolute)</td></tr><tr><th>Correct verdicts</th><td>3</td><td>6</td><td>+100.0%</td></tr><tr><th>Distinct sources cited</th><td>2</td><td>4</td><td>+100.0%</td></tr></tbody></table></div></section>
+<footer>Local capture of real sentry-sdk 3.x Agent Tracing envelopes via a custom Transport. This is NOT a Sentry UI screenshot.<br>Simulated mode uses scripted model calls and fictional fixture pages; token and cost figures are estimates. Live mode uses reported provider usage with the fixture corpus.</footer><footer><a href="../index.html">← Return to TraceLedger demo</a> · <a href="https://cheotseon.com/expo/booth/entry-my2rdczn-0188m">CHEOTSEON exhibition booth ↗</a></footer></main></body></html>

@@ -9,6 +9,8 @@ offline, deterministically, and at zero cost.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
+import unicodedata
 from typing import Optional
 
 
@@ -95,11 +97,17 @@ EXPECTED_VERDICTS = {
 CLAIM_BY_ID = {c.id: c for c in CLAIMS}
 
 
+def _focus_key(focus: str) -> str:
+    # Normalize formatting only, not semantic paraphrases or numbers.
+    normalized = unicodedata.normalize("NFKC", focus).casefold()
+    normalized = re.sub(r"(?<!\d)\.(?!\d)|[^\w.%]+", " ", normalized)
+    return " ".join(normalized.split()).strip(".")
+
+
 def claim_by_focus(focus: Optional[str]) -> Optional[Claim]:
-    """Map a web_fetch 'focus' string back to the claim it was written for."""
-    if not focus:
+    """Return only an unambiguous claim after conservative normalization."""
+    if not isinstance(focus, str) or not focus.strip():
         return None
-    for c in CLAIMS:
-        if c.text == focus:
-            return c
-    return None
+    key = _focus_key(focus)
+    matches = [c for c in CLAIMS if _focus_key(c.text) == key]
+    return matches[0] if len(matches) == 1 else None

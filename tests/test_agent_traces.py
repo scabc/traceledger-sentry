@@ -24,7 +24,7 @@ def test_capture_files_and_notice(both_runs):
     for scenario, run in both_runs.items():
         assert run.trace_path.exists()
         doc = json.loads(run.trace_path.read_text(encoding="utf-8"))
-        assert doc["schema"] == "tracledger.trace_capture.v1"
+        assert doc["schema"] == "traceledger.trace_capture.v2"
         assert doc["scenario"] == scenario
         assert "NOT a Sentry UI screenshot" in doc["notice"]
         assert doc["sentry_sdk_version"].startswith("3.")
@@ -61,8 +61,8 @@ def test_gen_ai_schema_on_agent_and_chat_spans(both_runs):
         assert json.loads(a["gen_ai.input.messages"])
         out_msgs = json.loads(a["gen_ai.output.messages"])
         assert out_msgs[0]["role"] == "assistant"
-        assert "tracledger.verdicts" in a and json.loads(a["tracledger.verdicts"])
-        assert a["tracledger.scenario"] == scenario
+        assert "traceledger.verdicts" in a and json.loads(a["traceledger.verdicts"])
+        assert a["traceledger.scenario"] == scenario
 
         chats = _by_op(spans, "chat")
         assert len(chats) == run.metrics["chat_calls"] >= 3
@@ -101,10 +101,10 @@ def test_gen_ai_schema_on_agent_and_chat_spans(both_runs):
             assert isinstance(tin, int) and tin > 0
             assert isinstance(tout, int) and tout > 0
             assert c["gen_ai.usage.total_tokens"] == tin + tout
-            assert c["gen_ai.cost.total_tokens"] > 0
+            assert c["traceledger.cost.total_usd"] > 0
             assert abs(
-                c["gen_ai.cost.total_tokens"]
-                - (c["gen_ai.cost.input_tokens"] + c["gen_ai.cost.output_tokens"])
+                c["traceledger.cost.total_usd"]
+                - (c["traceledger.cost.input_usd"] + c["traceledger.cost.output_usd"])
             ) < 1e-9
 
 
@@ -124,8 +124,8 @@ def test_gen_ai_schema_on_tool_spans(both_runs):
             assert isinstance(t["gen_ai.tool.call.result"], str) and t["gen_ai.tool.call.result"]
             assert t["url.full"]
             assert isinstance(t["http.response.status_code"], int)
-            assert isinstance(t["tracledger.http.attempts"], int)
-            assert isinstance(t["tracledger.cache.hit"], bool)
+            assert isinstance(t["traceledger.http.attempts"], int)
+            assert isinstance(t["traceledger.cache.hit"], bool)
             if span["status"] == "error":
                 assert t["error.type"]
                 assert t["sentry.status.message"]
@@ -135,7 +135,7 @@ def test_gen_ai_schema_on_tool_spans(both_runs):
         for span in errors:
             if scenario == "fixed":
                 assert span["attributes"]["error.type"] == "http_404"
-                assert span["attributes"]["tracledger.error.kind"] == "not_found"
+                assert span["attributes"]["traceledger.error.kind"] == "not_found"
                 result = json.loads(span["attributes"]["gen_ai.tool.call.result"])
                 assert result["ok"] is False
                 assert result["error"]["retryable"] is False
@@ -218,7 +218,7 @@ def test_metrics_match_span_attributes(both_runs):
             s["attributes"]["gen_ai.usage.output_tokens"] for s in chats
         )
         assert m["http_attempts"] == sum(
-            s["attributes"]["tracledger.http.attempts"] for s in tools
+            s["attributes"]["traceledger.http.attempts"] for s in tools
         )
         assert m["latency_ms"] == _root(spans)["duration_ms"]
         assert len(m["tokens_by_turn"]) == len(chats)
