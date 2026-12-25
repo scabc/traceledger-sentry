@@ -1,0 +1,35 @@
+# TraceLedger 信頼性診断ツール
+
+[English](AUDIT.en.md) · [简体中文](AUDIT.zh-CN.md) · [한국어](AUDIT.ko.md)
+
+元の Sentry 引用検証チャレンジを維持し、再利用できるオフライン診断を追加しました。Python 3.10 以上のみが必要で、API キー、データベース、ネットワーク、外部パッケージは不要です。
+
+## クイックスタート
+
+```bash
+python -m agent_app.audit_cli audit traces/buggy_spans.json traces/fixed_spans.json --json-out out/audit.json --html-out out/audit.html
+python -m agent_app.audit_cli compare traces/buggy_spans.json traces/fixed_spans.json --same-workload --json-out out/gate.json --html-out out/gate.html
+```
+
+HTML をブラウザーで開き、重大度で絞り込み、証拠の Span ID と修正提案を展開できます。JSON は CI や他のツールで利用できます。終了コードは 0＝合格、1＝回帰、2＝不正な入力または判定不能。同じ作業負荷と評価基準で比較してください。既定ではトークンとコストの増加は最大 5%、レイテンシは 15%、記録済みの正答率は低下不可です。`--max-token-growth`、`--max-cost-growth`、`--max-latency-growth`（小数）で変更できます。
+
+## 入力と計測
+
+TraceLedger の `spans`、Sentry 形式の span 配列または `items`、OTLP JSON（`resourceSpans[].scopeSpans[].spans[]`）に対応します。複数のトレースは個別に診断されます。比較は現在、各ファイルにつき一つのトレースが必要です。GenAI 属性を利用し、欠測値は不明になります。
+
+| 属性 | 意味 |
+|---|---|
+| `traceledger.http.attempts` | ツールの実際の HTTP 試行回数 |
+| `traceledger.cache.hit` | キャッシュヒットの真偽値 |
+| `traceledger.request.identity` | 冪等 GET の安定した識別子。認可範囲、引数、鮮度の条件を含める |
+| `traceledger.evaluation.total` / `traceledger.evaluation.correct` | エージェント Span の外部評価による総数・正答数 |
+
+コンテキストの急増、大きなツール結果、永続的な HTTP エラーへの複数試行、同等リクエストの重複、失敗の反復、ツール障害、記録済みの品質低下、未完了、親 Span の欠落、トークン計測の欠落を検出。証拠 ID、修正提案、機械可読な修正レシピ ID を出力します。コードの自動変更は行いません。
+
+## 根拠と制約
+
+サンプルでは改善前に 12 件、改善後には情報レベル 1 件を検出し、4 項目の比較に合格します。トークンとコストは元のチャレンジの計測であり、動作性能が 100 倍という意味ではありません。残る HTTP 404 は想定内です。ルールは幻覚や因果的な節約、実運用の安全性を証明しません。正答率は外部評価の記録です。元データには機密情報が含まれる可能性がありますが、診断レポートにはプロンプト、URL、引数、結果を含めず、データ送信も行いません。
+
+今後は実際のエージェント、独立評価、同等の作業負荷を組み合わせ、CI に導入します。追加アダプターやソースコードの自動修正は将来の課題です。
+
+`python benchmark_audit.py --copies 1000`

@@ -1,0 +1,273 @@
+{
+  "schema": "traceledger.regression.v1",
+  "gate": {
+    "status": "pass",
+    "checks": [
+      {
+        "metric": "total_tokens",
+        "state": "pass",
+        "reason": "Maximum allowed increase: 5%",
+        "baseline": 23667,
+        "candidate": 4592
+      },
+      {
+        "metric": "latency_ms",
+        "state": "pass",
+        "reason": "Maximum allowed increase: 15%",
+        "baseline": 14178.951,
+        "candidate": 8208.49
+      },
+      {
+        "metric": "cost_usd",
+        "state": "pass",
+        "reason": "Maximum allowed increase: 5%",
+        "baseline": 0.003858,
+        "candidate": 0.001121
+      },
+      {
+        "metric": "claims_correct",
+        "state": "pass",
+        "reason": "Correctness must not regress",
+        "baseline": 3,
+        "candidate": 6
+      }
+    ],
+    "notice": "Only compare equivalent workload and evaluation criteria. Duration varies; recorded costs and correctness are not independently verified."
+  },
+  "reports": [
+    {
+      "schema": "traceledger.audit.v1",
+      "traces": [
+        {
+          "trace_id": "dcc6eb617b8748ca956b8e84b89128b0",
+          "summary": {
+            "spans": 15,
+            "model_calls": 4,
+            "tool_calls": 10,
+            "failed_tools": 3,
+            "latency_ms": 14178.951,
+            "total_tokens": 23667,
+            "cost_usd": 0.003858,
+            "http_attempts": 18,
+            "claims_correct": 3,
+            "claims_total": 6
+          },
+          "findings": [
+            {
+              "rule": "persistent-retry",
+              "severity": "high",
+              "title": "Permanent HTTP failure retried",
+              "detail": "3 attempts ended with HTTP 404; inspect attempt history before removing retries.",
+              "span_ids": [
+                "874a2f3e795f2fa2"
+              ],
+              "action": "Stop retrying permanent 4xx responses (except transient cases such as 408/429); propagate a typed terminal error.",
+              "recipe": "retry_policy",
+              "impact": {
+                "extra_attempts": 2
+              }
+            },
+            {
+              "rule": "persistent-retry",
+              "severity": "high",
+              "title": "Permanent HTTP failure retried",
+              "detail": "3 attempts ended with HTTP 404; inspect attempt history before removing retries.",
+              "span_ids": [
+                "905ba8a673ce60c7"
+              ],
+              "action": "Stop retrying permanent 4xx responses (except transient cases such as 408/429); propagate a typed terminal error.",
+              "recipe": "retry_policy",
+              "impact": {
+                "extra_attempts": 2
+              }
+            },
+            {
+              "rule": "persistent-retry",
+              "severity": "high",
+              "title": "Permanent HTTP failure retried",
+              "detail": "3 attempts ended with HTTP 404; inspect attempt history before removing retries.",
+              "span_ids": [
+                "ba546bbe4b7b3055"
+              ],
+              "action": "Stop retrying permanent 4xx responses (except transient cases such as 408/429); propagate a typed terminal error.",
+              "recipe": "retry_policy",
+              "impact": {
+                "extra_attempts": 2
+              }
+            },
+            {
+              "rule": "quality-gap",
+              "severity": "high",
+              "title": "Recorded evaluation is below full correctness",
+              "detail": "Recorded evaluation: 3/6 correct.",
+              "span_ids": [
+                "ad52dd45f398c63b"
+              ],
+              "action": "Require verified evidence for claims, and add independent expected outcomes to regression tests.",
+              "recipe": "evidence_gate",
+              "impact": {}
+            },
+            {
+              "rule": "repeated-failure",
+              "severity": "high",
+              "title": "Repeated read of a failing resource",
+              "detail": "3 failed reads with the same recorded request identity.",
+              "span_ids": [
+                "ba546bbe4b7b3055",
+                "874a2f3e795f2fa2",
+                "905ba8a673ce60c7"
+              ],
+              "action": "Use bounded failure caching and switch sources after terminal failures.",
+              "recipe": "failure_cache",
+              "impact": {
+                "potential_duplicate_calls": 2
+              }
+            },
+            {
+              "rule": "context-expansion",
+              "severity": "medium",
+              "title": "Input context expands sharply",
+              "detail": "Peak input is 17.7× the first turn (9,695 tokens). Growth is a diagnostic signal, not proven waste.",
+              "span_ids": [
+                "a689c124c54438c7",
+                "b004cc84345921bf",
+                "96d8b5f024b1c8d7",
+                "8a435b41aeacc301"
+              ],
+              "action": "Keep bounded tool excerpts and a compact evidence ledger; preserve original evidence out of band.",
+              "recipe": "context_budget",
+              "impact": {
+                "peak_input_tokens": 9695
+              }
+            },
+            {
+              "rule": "duplicate-read",
+              "severity": "medium",
+              "title": "Repeated network read",
+              "detail": "3 network reads with the same recorded request identity.",
+              "span_ids": [
+                "b9bf53bbcf2f0548",
+                "b7435219b27a6197",
+                "85ce8bcbd32925dc"
+              ],
+              "action": "Cache successful idempotent reads using a request-aware key and TTL; preserve freshness and authorization boundaries.",
+              "recipe": "read_cache",
+              "impact": {
+                "potential_duplicate_calls": 2
+              }
+            },
+            {
+              "rule": "duplicate-read",
+              "severity": "medium",
+              "title": "Repeated network read",
+              "detail": "2 network reads with the same recorded request identity.",
+              "span_ids": [
+                "bd5d98c5525da6ce",
+                "8522704f1acf4f84"
+              ],
+              "action": "Cache successful idempotent reads using a request-aware key and TTL; preserve freshness and authorization boundaries.",
+              "recipe": "read_cache",
+              "impact": {
+                "potential_duplicate_calls": 1
+              }
+            },
+            {
+              "rule": "large-result",
+              "severity": "medium",
+              "title": "Large tool result",
+              "detail": "3 tool results exceed 4,000 characters.",
+              "span_ids": [
+                "b9bf53bbcf2f0548",
+                "b7435219b27a6197",
+                "85ce8bcbd32925dc"
+              ],
+              "action": "Return relevant bounded excerpts with source references instead of entire documents.",
+              "recipe": "result_budget",
+              "impact": {
+                "max_chars": 9637
+              }
+            },
+            {
+              "rule": "tool-failure",
+              "severity": "info",
+              "title": "Tool execution failed",
+              "detail": "HTTP 404.",
+              "span_ids": [
+                "874a2f3e795f2fa2"
+              ],
+              "action": "Inspect the typed error and distinguish expected unavailable evidence from recoverable errors.",
+              "recipe": "tool_failure",
+              "impact": {}
+            },
+            {
+              "rule": "tool-failure",
+              "severity": "info",
+              "title": "Tool execution failed",
+              "detail": "HTTP 404.",
+              "span_ids": [
+                "905ba8a673ce60c7"
+              ],
+              "action": "Inspect the typed error and distinguish expected unavailable evidence from recoverable errors.",
+              "recipe": "tool_failure",
+              "impact": {}
+            },
+            {
+              "rule": "tool-failure",
+              "severity": "info",
+              "title": "Tool execution failed",
+              "detail": "HTTP 404.",
+              "span_ids": [
+                "ba546bbe4b7b3055"
+              ],
+              "action": "Inspect the typed error and distinguish expected unavailable evidence from recoverable errors.",
+              "recipe": "tool_failure",
+              "impact": {}
+            }
+          ]
+        }
+      ],
+      "finding_counts": {
+        "high": 5,
+        "medium": 4,
+        "info": 3
+      }
+    },
+    {
+      "schema": "traceledger.audit.v1",
+      "traces": [
+        {
+          "trace_id": "db3798ba746f4585bd3478d2f4f98c5e",
+          "summary": {
+            "spans": 10,
+            "model_calls": 3,
+            "tool_calls": 6,
+            "failed_tools": 1,
+            "latency_ms": 8208.49,
+            "total_tokens": 4592,
+            "cost_usd": 0.001121,
+            "http_attempts": 7,
+            "claims_correct": 6,
+            "claims_total": 6
+          },
+          "findings": [
+            {
+              "rule": "tool-failure",
+              "severity": "info",
+              "title": "Tool execution failed",
+              "detail": "HTTP 404.",
+              "span_ids": [
+                "b2b9f5dbcc1a0a49"
+              ],
+              "action": "Inspect the typed error and distinguish expected unavailable evidence from recoverable errors.",
+              "recipe": "tool_failure",
+              "impact": {}
+            }
+          ]
+        }
+      ],
+      "finding_counts": {
+        "info": 1
+      }
+    }
+  ]
+}

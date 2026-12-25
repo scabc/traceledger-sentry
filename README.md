@@ -1,5 +1,18 @@
 # TraceLedger — a citation-checking research agent traced with Sentry Agent Tracing
 
+[English](docs/AUDIT.en.md) · [简体中文](docs/AUDIT.zh-CN.md) · [日本語](docs/AUDIT.ja.md) · [한국어](docs/AUDIT.ko.md)
+
+## New: Offline reliability audit
+
+Beyond the original challenge, TraceLedger can now diagnose captured Agent traces and check for regressions without a model or network. Supports local TraceLedger/Sentry-style spans and OTLP JSON, with trace-scoped findings, evidence span IDs, repair recommendations and portable HTML/JSON reports.
+
+```bash
+python -m agent_app.audit_cli audit traces/buggy_spans.json traces/fixed_spans.json --html-out out/audit.html --json-out out/audit.json
+python -m agent_app.audit_cli compare traces/buggy_spans.json traces/fixed_spans.json --same-workload --html-out out/gate.html --json-out out/gate.json
+```
+
+The existing captures produce **12 findings → 1 informational finding**, with all four comparison checks passing. The [sample reliability report](results/reliability-audit.html) is generated from those checked-in traces; download/open locally. Missing telemetry is unknown, not zero. The audit does not automatically alter code or certify correctness. See the [integration guide](docs/AUDIT.en.md).
+
 Entry for the **Sentry Agent Tracing Challenge** (`#sentrychallenge`, DEV Community).
 
 TraceLedger takes a short draft memo made of numbered claims with one cited source
