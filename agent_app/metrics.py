@@ -133,13 +133,17 @@ def compute_metrics(capture: dict) -> Dict[str, Any]:
         is_cache_hit = bool(attrs.get("tracledger.cache.hit"))
         if is_cache_hit:
             cache_hits += 1
-        else:
+        elif attempts > 0:
             network_calls += 1
             url = str(attrs.get("url.full") or attrs.get("tracledger.url.canonical") or "")
-            canonical = normalize_url(url)
-            if canonical in seen_canonical:
-                duplicate_fetches += 1
-            seen_canonical.add(canonical)
+            try:
+                canonical = normalize_url(url)
+            except (TypeError, ValueError):
+                canonical = None
+            if canonical:
+                if canonical in seen_canonical:
+                    duplicate_fetches += 1
+                seen_canonical.add(canonical)
         result_str = attrs.get("gen_ai.tool.call.result")
         if isinstance(result_str, str):
             tool_result_chars += len(result_str)

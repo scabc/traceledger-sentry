@@ -41,14 +41,18 @@ def normalize_url(url: str) -> str:
     """
     raw = (url or "").strip()
     parts = urlsplit(raw)
+    if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
+        raise ValueError("expected absolute HTTP(S) URL")
+    if parts.username is not None or parts.password is not None or any(ch.isspace() for ch in raw):
+        raise ValueError("invalid URL credentials or whitespace")
     scheme = "https"
     host = (parts.hostname or "").lower()
     if host.startswith("www."):
         host = host[4:]
     port = parts.port
-    netloc = host
+    netloc = f"[{host}]" if ":" in host else host
     if port and port not in (80, 443):
-        netloc = f"{host}:{port}"
+        netloc = f"{netloc}:{port}"
 
     path = re.sub(r"/{2,}", "/", parts.path or "/")
     if path != "/":

@@ -59,6 +59,13 @@ def write_results(runs: Dict[str, Any], out_dir: Path) -> Dict[str, Any]:
         report = render_markdown_report(payload)
         (results_dir / "before_after_report.md").write_text(report, encoding="utf-8")
 
+    from .dashboard import render_dashboard
+    dashboard = render_dashboard(runs)
+    (results_dir / "dashboard.html").write_text(dashboard, encoding="utf-8")
+    for name, run in runs.items():
+        (results_dir / f"{name}_citation_report.txt").write_text(
+            run.result.final_answer, encoding="utf-8"
+        )
     return payload
 
 

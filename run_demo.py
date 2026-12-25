@@ -148,6 +148,7 @@ def main(argv=None) -> int:
     if "buggy" in runs and "fixed" in runs:
         print(f"Report: {out_dir / 'results' / 'before_after_report.md'}")
     print(f"Metrics: {out_dir / 'results' / 'metrics.json'}")
+    print(f"Dashboard: {out_dir / 'results' / 'dashboard.html'}")
     return 0
 
 

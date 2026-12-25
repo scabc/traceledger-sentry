@@ -76,7 +76,7 @@ class AgentConfig:
     # --- context & loop -----------------------------------------------------
     use_claim_ledger: bool        # planner works from an evidence ledger instead of a raw transcript
     max_turns: Optional[int]      # hard cap on model turns (None = no cap)
-    token_budget: Optional[int]   # hard cap on summed input+output tokens (None = no cap)
+    token_budget: Optional[int]   # stop before another turn after summed tokens reach threshold (None = no cap)
 
 
 BUGGY_CONFIG = AgentConfig(

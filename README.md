@@ -22,7 +22,7 @@ SDK envelopes are sent to Sentry automatically through the SDK's own
 > **No API key, no network, no cost needed.** `--mode simulated` (the default)
 > uses scripted model turns and a bundled fixture web corpus with a deterministic
 > latency model, so you can run the whole BEFORE/AFTER experiment in ~25 seconds
-> and get the exact numbers below. `--mode live` swaps in a real
+> and reproduce the token counts, tool counts and verdicts below (wall-clock duration varies). `--mode live` swaps in a real
 > OpenAI-compatible LLM if you want live model calls.
 
 ---
@@ -82,7 +82,9 @@ That single command:
    `sentry-sdk` Agent Tracing spans,
 2. captures the spans to `traces/buggy_spans.json` and `traces/fixed_spans.json`,
 3. writes `results/metrics.json` and `results/before_after_report.md`,
-4. renders the charts in `screenshots/` from the captured JSON.
+4. renders the charts in `screenshots/` from the captured JSON,
+5. writes an offline interactive `results/dashboard.html` and per-scenario
+   citation reports. Open the HTML in any browser; no server or CDN is needed.
 
 Want to see the spans in Sentry? Create a free Sentry Developer project
 (which includes Agent Tracing) and pass its DSN:
@@ -112,13 +114,17 @@ OPENAI_API_KEY=sk-... python run_demo.py --mode live --scenario fixed
 In live mode the model calls hit your endpoint while `web_fetch` still reads the
 bundled fixture corpus, so the 404 / partial-page / 429 / 503 behaviours stay
 reproducible. Fixture lookups are instant in live mode; the LLM latency and token
-counts are real.
+counts are real. The model's original final response remains in its chat span.
+The authoritative citation report and root-span verdict metrics are built from
+actual tool evidence, not the scripted baseline or unchecked model prose.
+If a live model stops before all claims have evidence, the report explicitly
+shows NOT CHECKED and uses finish reason `incomplete_evidence`.
 
 Run the tests:
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest tests -q      # 19 tests
+python -m pytest tests -q      # 33 tests, including evidence-integrity regressions
 ```
 
 ---
@@ -140,6 +146,7 @@ traceledger-sentry/
 │   ├── agent.py                # the agent loop + gen_ai.* span instrumentation
 │   ├── metrics.py              # metrics computed from captured spans
 │   ├── reporting.py            # results/metrics.json + before_after_report.md
+│   ├── dashboard.py            # offline HTML viewer for trace timelines and verdicts
 │   └── charts.py               # matplotlib charts from traces/*.json
 ├── tests/                      # pytest: schema, retry/cache policy, metrics, live client, DSN tee
 ├── traces/                     # captured span JSON from the canonical run
@@ -147,7 +154,8 @@ traceledger-sentry/
 │   └── fixed_spans.json
 ├── results/
 │   ├── metrics.json            # all measured numbers + deltas
-│   └── before_after_report.md
+│   ├── before_after_report.md
+│   └── dashboard.html          # portable viewer generated from SDK captures
 ├── screenshots/                # rendered from traces/*.json (local SDK captures, not Sentry UI)
 │   ├── 01_trace_waterfall_comparison.png
 │   ├── 02_token_latency_before_after.png
@@ -232,7 +240,7 @@ planner does with its context differ.
 
 **How it was fixed**
 
-1. **URL normalisation + 60-minute TTL cache** in `web_fetch` (lowercase host,
+1. **URL normalisation + 5-minute TTL cache** in `web_fetch` (lowercase host,
    drop `www.`, force https, strip fragments and `utm_*`/`ref` params, collapse
    slashes, strip trailing slash). The second spelling of the report is served
    from cache in 2.9 ms with 0 network attempts (`cache hit` in the trace).
@@ -248,10 +256,23 @@ planner does with its context differ.
    "retryable": false, ...}}` and a low-cardinality `error.type`.
 5. **Claim ledger + budgets** — the fixed planner is driven by an evidence
    ledger (one fetch per claim, claims with a permanent 404 are not re-fetched),
-   with `max_turns=4` and a 8,000-token budget recorded on the root span.
+   with `max_turns=4` and an 8,000-token threshold recorded on the root span
+   (checked before another model turn; a single call may cross the threshold).
    Result: 6/6 verdicts correct, 4 distinct sources cited.
 
 ---
+
+## Evidence integrity and failure handling
+
+- The ledger matches canonical source URLs and, where provided, verified claim
+  IDs. An ambiguous shared URL with no claim focus cannot be assigned by list
+  order. A later failed retry cannot erase a successful fetch.
+- Missing evidence is reported as **NOT CHECKED** rather than silently omitted;
+  a matching failed source is reported as unavailable.
+- Malformed URL or focus arguments return a structured error without an HTTP
+  attempt. Numeric terms must match as numbers (e.g. 140% is not 40%).
+- The fixture-only matching rules are intentionally deterministic, not a general
+  semantic entailment engine. Real-world URL aliases need stronger validation.
 
 ## Honest notes and limitations
 

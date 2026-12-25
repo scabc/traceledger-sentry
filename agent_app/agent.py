@@ -30,6 +30,7 @@ from .llm import ModelResponse, ToolCall, build_assistant_message, compact_json
 from .scripts_sim import buggy_final_state, fixed_final_state
 from .tracing import response_to_sentry_output, to_sentry_messages
 from .webtool import WebTool
+from .verdict import assess_all_from_tool_messages, evidence_messages_for_outcome, render_fixed_report, summarize_verdicts
 
 SYSTEM_PROMPT = (
     "You are TraceLedger, a citation-checking research agent. "
@@ -107,6 +108,8 @@ class TraceLedgerAgent:
         verdict_summary: Dict[str, object] = {}
         finish_reason = "turn_budget"
         max_turns = self.config.max_turns or DEFAULT_MAX_TURNS
+        live_evidence: List[dict] = []
+        extra = {}
 
         input_messages_sentry = json.dumps(
             [{"role": "user", "parts": [{"type": "text", "content": user_content}]}],
@@ -124,6 +127,8 @@ class TraceLedgerAgent:
             "tracledger.scenario": self.config.scenario,
             "tracledger.mode": self.mode,
             "tracledger.model": self.model,
+            "tracledger.max_turns": max_turns,
+            **({"tracledger.token_budget": self.config.token_budget} if self.config.token_budget is not None else {}),
         }
 
         with sentry_sdk.new_scope() as scope:
@@ -175,7 +180,7 @@ class TraceLedgerAgent:
 
                     if response.tool_calls:
                         for tool_call in response.tool_calls:
-                            content = self._execute_tool(tool_call)
+                            content = self._execute_tool(tool_call, live_evidence if self.mode == "live" else None)
                             messages.append(
                                 {
                                     "role": "tool",
@@ -189,10 +194,21 @@ class TraceLedgerAgent:
                         finish_reason = "complete"
                         break
 
-                if self.config.scenario == "buggy":
+                if self.mode == "live":
+                    # Never score the live model using the scripted baseline.
+                    # The authoritative report derives from actual fetched evidence.
+                    verdicts = assess_all_from_tool_messages(live_evidence)
+                    verdict_summary = summarize_verdicts(verdicts)
+                    extra["model_answer"] = final_answer
+                    final_answer = render_fixed_report(verdicts, self.config.scenario)
+                    if finish_reason == "complete" and "unverified" in verdict_summary["verdicts"].values():
+                        finish_reason = "incomplete_evidence"
+                elif self.config.scenario == "buggy":
                     verdict_summary = buggy_final_state()
                 else:
                     verdict_summary = fixed_final_state(messages)
+                    if not final_answer:
+                        final_answer = render_fixed_report(assess_all_from_tool_messages(messages))
 
                 self._finish_root_span(
                     root_span,
@@ -219,6 +235,7 @@ class TraceLedgerAgent:
             started_at=started_at,
             ended_at=datetime.now(timezone.utc).isoformat(),
             duration_ms=(ended_wall - started_wall) * 1000.0,
+            extra=extra,
         )
 
     # ------------------------------------------------------------- span attrs
@@ -278,7 +295,7 @@ class TraceLedgerAgent:
             json.dumps(verdict_summary.get("verdicts", {}), ensure_ascii=False),
         )
 
-    def _execute_tool(self, tool_call: ToolCall) -> str:
+    def _execute_tool(self, tool_call: ToolCall, evidence_messages: Optional[List[dict]] = None) -> str:
         args = tool_call.arguments if isinstance(tool_call.arguments, dict) else {}
         compact = self.config.compact_tool_result
 
@@ -306,6 +323,8 @@ class TraceLedgerAgent:
                 return result
 
             outcome = self.web_tool.fetch(args.get("url"), focus=args.get("focus"))
+            if evidence_messages is not None:
+                evidence_messages.extend(evidence_messages_for_outcome(outcome))
             for key, value in outcome.span_attributes(compact).items():
                 span.set_attribute(key, value)
             if not outcome.ok:

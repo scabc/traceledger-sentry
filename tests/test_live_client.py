@@ -154,7 +154,11 @@ def test_live_mode_agent_loop_end_to_end():
             model="test-model",
         )
         result = agent.run(conversation_id="pytest-live-agent-1")
-        assert result.final_answer == "C1 verified with citation."
+        assert result.extra["model_answer"] == "C1 verified with citation."
+        assert "C1 — SUPPORTED" in result.final_answer
+        assert "C2 — NOT CHECKED" in result.final_answer
+        assert result.verdict_summary["correct"] == 1
+        assert result.finish_reason == "incomplete_evidence"
         assert result.turns == 2
         assert len(server.requests) == 2
         # turn 2 request carried the fetch result message back to the model

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Dict, List, Optional
 
 from .claims import CLAIM_BY_ID, Claim
+from .fixtures import normalize_url, extract_passages
 
 VERDICT_LABELS = {
     "supported": "SUPPORTED",
@@ -27,7 +29,7 @@ def assess_claim(claim: Claim, result: Dict) -> Dict[str, object]:
     if not result.get("ok"):
         error = result.get("error") or {}
         kind = error.get("kind", "unknown")
-        if kind == "not_found":
+        if kind == "not_found" or result.get("http_status") == 404:
             reason = "Cited source returned HTTP 404 (permanent). Claim left unverified."
         else:
             reason = f"Cited source failed ({kind}). Claim left unverified."
@@ -41,12 +43,12 @@ def assess_claim(claim: Claim, result: Dict) -> Dict[str, object]:
             "evidence": "",
         }
 
-    passages: List[str] = result.get("passages") or []
+    passages = [p for p in result.get("passages", []) if isinstance(p, str)] if isinstance(result.get("passages"), list) else []
     haystack = " ".join(passages).lower()
     source = result.get("url") or claim.cited_url
 
     for term in claim.contradict_terms:
-        if term.lower() in haystack:
+        if _contains_term(haystack, term):
             evidence = _evidence_for(passages, term)
             return {
                 "claim_id": claim.id,
@@ -58,7 +60,7 @@ def assess_claim(claim: Claim, result: Dict) -> Dict[str, object]:
                 "evidence": evidence,
             }
 
-    if claim.support_terms and all(t.lower() in haystack for t in claim.support_terms):
+    if claim.support_terms and all(_contains_term(haystack, t) for t in claim.support_terms):
         evidence = _evidence_for(passages, claim.support_terms[0])
         return {
             "claim_id": claim.id,
@@ -97,51 +99,115 @@ def assess_claim(claim: Claim, result: Dict) -> Dict[str, object]:
 
 def _evidence_for(passages: List[str], term: str) -> str:
     for p in passages:
-        if term.lower() in p.lower():
+        if _contains_term(p.lower(), term):
             return p
     return passages[0] if passages else ""
 
 
-def assess_all_from_tool_messages(messages: List[dict]) -> List[Dict[str, object]]:
-    """Recover verdicts from the tool-result messages in the model's context.
+def _contains_term(text: str, term: str) -> bool:
+    """Prevent numeric fragments such as 40% inside 140% from matching."""
+    pattern = re.escape(term.lower())
+    if term and term[0].isdigit():
+        pattern = r"(?<![\d.])" + pattern
+        if term[-1].isdigit():
+            pattern += r"(?!\d|\.\d)"
+    return re.search(pattern, text.lower()) is not None
 
-    Each tool result returned by the fixed ``web_fetch`` tool carries the
-    ``claim_id`` of the claim it was fetched for (from the ``focus`` argument).
-    If results have no ``claim_id`` (for example a live model that did not use
-    ``focus``), results are matched to claims by their position in the
-    transcript (the scripted fixed run calls them in C1..C6 order).
+
+def _source_key(url: object) -> Optional[str]:
+    if not isinstance(url, str) or not url:
+        return None
+    try:
+        return normalize_url(url)
+    except (TypeError, ValueError):
+        return None
+
+
+def assess_all_from_tool_messages(messages: List[dict]) -> List[Dict[str, object]]:
+    """Build a claim ledger using verified source identity, never call order.
+
+    A focused result must match both its claim ID and cited URL. A result
+    without a claim ID is usable only if the URL identifies exactly one claim.
+    Repeated failures cannot erase evidence from an earlier successful fetch.
+    Missing or ambiguous evidence remains explicitly not checked.
     """
     from .claims import CLAIMS
 
-    tool_messages = [m for m in messages if m.get("role") == "tool"]
-    parsed: List[Optional[Dict]] = []
-    for m in tool_messages:
-        try:
-            value = json.loads(m.get("content") or "{}")
-        except (TypeError, ValueError):
-            value = None
-        parsed.append(value if isinstance(value, dict) else None)
+    by_source: Dict[str, List[Claim]] = {}
+    for claim in CLAIMS:
+        by_source.setdefault(normalize_url(claim.cited_url), []).append(claim)
 
     by_claim: Dict[str, Dict] = {}
-    for value in parsed:
-        if value and value.get("claim_id") in CLAIM_BY_ID and value.get("ok") is not None:
-            by_claim[str(value["claim_id"])] = value
-
-    verdicts: List[Dict[str, object]] = []
-    for idx, claim in enumerate(CLAIMS):
-        result = by_claim.get(claim.id)
-        if result is None and idx < len(parsed):
-            candidate = parsed[idx]
-            if candidate is not None and candidate.get("ok") is not None and not candidate.get("claim_id"):
-                result = candidate
-        if result is None:
+    for message in messages:
+        if message.get("role") != "tool" or message.get("name", "web_fetch") != "web_fetch":
             continue
-        verdicts.append(assess_claim(claim, result))
+        try:
+            value = json.loads(message.get("content") or "{}")
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(value, dict) or type(value.get("ok")) is not bool:
+            continue
+        key = _source_key(value.get("url"))
+        if not key or key not in by_source:
+            continue
+        if "requested_url" in value and _source_key(value["requested_url"]) != key:
+            continue
+        candidates = by_source[key]
+        cid = value.get("claim_id")
+        if cid:
+            if not any(c.id == cid for c in candidates):
+                continue
+        elif len(candidates) == 1:
+            cid = candidates[0].id
+        else:
+            continue
+        previous = by_claim.get(cid)
+        if previous and previous["ok"] and not value["ok"]:
+            continue
+        by_claim[cid] = value
+
+    verdicts = []
+    for claim in CLAIMS:
+        result = by_claim.get(claim.id)
+        if result is None:
+            verdicts.append({
+                "claim_id": claim.id, "verdict": "unverified",
+                "confidence": 0.0, "source": None, "cited_url": claim.cited_url,
+                "reason": "No unambiguous tool evidence was retrieved for this claim.",
+                "evidence": "",
+            })
+        else:
+            verdicts.append(assess_claim(claim, result))
     return verdicts
 
 
-def render_fixed_report(verdicts: List[Dict[str, object]]) -> str:
-    lines = ["TraceLedger — citation check report (fixed profile)", ""]
+def evidence_messages_for_outcome(outcome) -> List[dict]:
+    """Convert actual tool outcomes to evidence for live runs.
+
+    The naive profile returns full raw pages to the model. Assess those pages
+    against each claim citing the page, without using the simulated baseline.
+    """
+    source = _source_key(outcome.canonical_url)
+    from .claims import CLAIMS
+
+    if outcome.text is not None:
+        records = []
+        for claim in CLAIMS:
+            if _source_key(claim.cited_url) == source:
+                payload = json.loads(outcome.agent_content(compact=True))
+                payload["claim_id"] = claim.id
+                payload["passages"] = extract_passages(outcome.text, claim.text)
+                records.append({"role": "tool", "name": "web_fetch",
+                                "content": json.dumps(payload, ensure_ascii=False)})
+        return records
+    payload = json.loads(outcome.agent_content(compact=True))
+    if not outcome.ok and outcome.claim_id:
+        payload["claim_id"] = outcome.claim_id
+    return [{"role": "tool", "name": "web_fetch", "content": json.dumps(payload, ensure_ascii=False)}]
+
+
+def render_fixed_report(verdicts: List[Dict[str, object]], profile: str = "fixed") -> str:
+    lines = [f"TraceLedger — citation check report ({profile} profile)", ""]
     for v in verdicts:
         claim = CLAIM_BY_ID[str(v["claim_id"])]
         label = VERDICT_LABELS.get(str(v["verdict"]), str(v["verdict"]).upper())
@@ -152,7 +218,8 @@ def render_fixed_report(verdicts: List[Dict[str, object]]) -> str:
         if v.get("source"):
             lines.append(f"Source: {v['source']}")
         elif v.get("cited_url"):
-            lines.append(f"Cited source: {v['cited_url']} (unavailable)")
+            status = "not checked" if v["verdict"] == "unverified" else "unavailable"
+            lines.append(f"Cited source: {v['cited_url']} ({status})")
         lines.append(f"Note: {v.get('reason', '')}")
         lines.append("")
 

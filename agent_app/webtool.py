@@ -99,6 +99,8 @@ class ToolOutcome:
         }
         if self.status is not None:
             attrs["http.response.status_code"] = int(self.status)
+        if self.claim_id:
+            attrs["tracledger.claim.id"] = self.claim_id
         if self.ok:
             attrs["tracledger.source.truncated"] = bool(self.truncated)
         attrs["gen_ai.tool.call.result"] = self.agent_content(compact)
@@ -168,23 +170,28 @@ class WebTool:
     # -- main entry point ----------------------------------------------------
 
     def fetch(self, url: str, focus: Optional[str] = None) -> ToolOutcome:
-        if not url or not isinstance(url, str):
+        try:
+            if not isinstance(url, str) or not url:
+                raise ValueError("missing or invalid 'url' argument")
+            if focus is not None and not isinstance(focus, str):
+                raise ValueError("'focus' must be a string")
+            # Validate even in the deliberately naive fixture profile. URL
+            # normalization still applies only to the fixed profile's cache.
+            normalized = normalize_url(url)
+        except (ValueError, TypeError) as exc:
+            error = {"message": f"web_fetch failed: {exc}"}
+            if self.config.classify_errors:
+                error.update(kind="invalid_arguments", retryable=False)
             return ToolOutcome(
-                ok=False,
-                requested_url=str(url),
-                canonical_url=str(url),
-                status=None,
-                attempts=0,
-                cache_hit=False,
-                truncated=False,
-                latency_ms=0.0,
-                error={"message": "web_fetch failed: missing 'url' argument"},
-                error_type="ToolExecutionError" if not self.config.classify_errors else "invalid_arguments",
+                ok=False, requested_url=str(url), canonical_url="", status=None,
+                attempts=0, cache_hit=False, truncated=False, latency_ms=0.0,
+                error=error,
+                error_type="invalid_arguments" if self.config.classify_errors else "ToolExecutionError",
             )
 
         started = time.perf_counter()
         requested = url
-        canonical = self._canonical(url)
+        canonical = normalized if self.config.normalize_urls else url
 
         # 1. TTL cache lookup (fixed profile only: cache_ttl_s > 0)
         if self.config.cache_ttl_s > 0:
@@ -239,7 +246,7 @@ class WebTool:
             )
 
         return self._build_failure(
-            requested, canonical, reply, attempts=attempts, latency_ms=latency_ms
+            requested, canonical, reply, attempts=attempts, latency_ms=latency_ms, focus=focus
         )
 
     # -- outcome builders ----------------------------------------------------
@@ -286,6 +293,7 @@ class WebTool:
         reply: FixtureReply,
         attempts: int,
         latency_ms: float,
+        focus: Optional[str] = None,
     ) -> ToolOutcome:
         status = reply.status
         if self.config.classify_errors:
@@ -319,6 +327,7 @@ class WebTool:
             )
             error = {"message": message, "http_status": status}
 
+        matched_claim = claim_by_focus(focus)
         return ToolOutcome(
             ok=False,
             requested_url=requested,
@@ -330,4 +339,5 @@ class WebTool:
             latency_ms=latency_ms,
             error=error,
             error_type=error_type,
+            claim_id=matched_claim.id if matched_claim else None,
         )
