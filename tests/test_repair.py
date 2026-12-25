@@ -89,3 +89,20 @@ def test_existing_cache_ttl_not_reduced_and_unicode_comments_preserved():
     proposed,_,_=plan(source,canonical("buggy"))
     assert parse_policy(proposed)["cache_ttl_s"]==900.0
     assert "故障演示" in proposed
+
+def test_custom_policy_patch_uses_actual_relative_target(tmp_path):
+    folder=tmp_path/"custom configs";folder.mkdir()
+    source=folder/"custom policy.py"
+    # A real custom file, including CRLF and no final newline.
+    source.write_bytes(SOURCE.rstrip("\n").replace("\n","\r\n").encode("utf-8"))
+    original=source.read_bytes()
+    out=tmp_path/"custom-output"
+    cmd=[sys.executable,str(ROOT/"run_repair.py"),"--policy",str(source),"--out-dir",str(out),"--time-scale","0.1"]
+    result=subprocess.run(cmd,cwd=tmp_path,capture_output=True,text=True,timeout=60)
+    assert result.returncode==0,result.stderr
+    report=json.loads((out/"repair-report.json").read_text())
+    assert report["proposal"]["source"]=="custom configs/custom policy.py"
+    assert report["proposal"]["patch_base"]=="working directory at generation"
+    assert source.read_bytes()==original
+    assert subprocess.run(["git","apply","--check",str(out/"validated.patch")],cwd=tmp_path,capture_output=True).returncode==0
+    assert not (tmp_path/"repair_lab/policy.py").exists()

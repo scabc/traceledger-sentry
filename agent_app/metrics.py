@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional
 import sentry_sdk
 
 from .fixtures import fixture_url_key
-from .telemetry import CAPTURE_SCHEMA, canonical_attrs, parse_bool
+from .telemetry import CAPTURE_SCHEMA, canonical_attrs, parse_bool, span_failed, usage_count, reported_cost
 
 CAPTURE_NOTICE = (
     "Local capture of real sentry-sdk 3.x Agent Tracing envelopes via a custom "
@@ -111,7 +111,7 @@ def compute_metrics(capture: dict) -> Dict[str, Any]:
     tool_latency_ms = round(sum(float(s["duration_ms"]) for s in tools), 3)
 
     # ---- tool calls, retries, duplicates ----------------------------------
-    failed_tools = [s for s in tools_sorted if s.get("status") == "error"]
+    failed_tools = [s for s in tools_sorted if span_failed(s.get("status"), s["attributes"].get("http.response.status_code"))]
     error_types = Counter(
         str(s["attributes"].get("error.type") or "unknown") for s in failed_tools
     )
@@ -150,23 +150,23 @@ def compute_metrics(capture: dict) -> Dict[str, Any]:
             max_tool_result_chars = max(max_tool_result_chars, len(result_str))
 
     # ---- tokens & cost ----------------------------------------------------
-    input_tokens = 0
-    output_tokens = 0
-    cost_input = 0.0
-    cost_output = 0.0
-    cost_total = 0.0
+    input_counts: List[int | None] = []
+    output_counts: List[int | None] = []
+    cost_inputs: List[float | None] = []
+    cost_outputs: List[float | None] = []
+    cost_totals: List[float | None] = []
+    usage_incomplete = False
     tokens_by_turn: List[dict] = []
-    chat_inputs: List[int] = []
     for s in sorted(chats, key=lambda x: x["start_timestamp"]):
         attrs = canonical_attrs(s["attributes"])
-        tin = int(attrs.get("gen_ai.usage.input_tokens") or 0)
-        tout = int(attrs.get("gen_ai.usage.output_tokens") or 0)
-        input_tokens += tin
-        output_tokens += tout
-        chat_inputs.append(tin)
-        cost_input += float(attrs.get("traceledger.cost.input_usd") or 0.0)
-        cost_output += float(attrs.get("traceledger.cost.output_usd") or 0.0)
-        cost_total += float(attrs.get("traceledger.cost.total_usd") or 0.0)
+        tin = usage_count(attrs, "gen_ai.usage.input_tokens", "gen_ai.usage.prompt_tokens")
+        tout = usage_count(attrs, "gen_ai.usage.output_tokens", "gen_ai.usage.completion_tokens")
+        usage_incomplete |= parse_bool(attrs.get("traceledger.usage.complete")) is False
+        input_counts.append(tin)
+        output_counts.append(tout)
+        cost_inputs.append(reported_cost(attrs,"traceledger.cost.input_usd"))
+        cost_outputs.append(reported_cost(attrs,"traceledger.cost.output_usd"))
+        cost_totals.append(reported_cost(attrs,"traceledger.cost.total_usd"))
         tokens_by_turn.append(
             {
                 "turn": int(attrs.get("traceledger.turn") or len(tokens_by_turn) + 1),
@@ -176,6 +176,14 @@ def compute_metrics(capture: dict) -> Dict[str, Any]:
                 "duration_ms": s.get("duration_ms"),
             }
         )
+    def complete_sum(values):
+        return sum(values) if values and all(v is not None for v in values) else None
+    input_tokens = complete_sum(input_counts)
+    output_tokens = complete_sum(output_counts)
+    total_tokens = input_tokens + output_tokens if input_tokens is not None and output_tokens is not None and not usage_incomplete else None
+    cost_input = complete_sum(cost_inputs)
+    cost_output = complete_sum(cost_outputs)
+    cost_total = complete_sum(cost_totals)
 
     # ---- claims / verdicts ------------------------------------------------
     root_attrs = canonical_attrs(root["attributes"]) if root else {}
@@ -207,13 +215,13 @@ def compute_metrics(capture: dict) -> Dict[str, Any]:
         "tool_latency_ms": round(tool_latency_ms, 3),
         "input_tokens": input_tokens,
         "output_tokens": output_tokens,
-        "total_tokens": input_tokens + output_tokens,
-        "max_chat_input_tokens": max(chat_inputs) if chat_inputs else 0,
+        "total_tokens": total_tokens,
+        "max_chat_input_tokens": max(input_counts) if input_counts and all(n is not None for n in input_counts) else None,
         "tokens_by_turn": tokens_by_turn,
-        "estimated_cost_input_usd": round(cost_input, 6),
-        "estimated_cost_output_usd": round(cost_output, 6),
-        "estimated_cost_total_usd": round(cost_total, 6),
-        "estimated_cost_per_1000_runs_usd": round(cost_total * 1000.0, 4),
+        "estimated_cost_input_usd": round(cost_input, 6) if cost_input is not None else None,
+        "estimated_cost_output_usd": round(cost_output, 6) if cost_output is not None else None,
+        "estimated_cost_total_usd": round(cost_total, 6) if cost_total is not None else None,
+        "estimated_cost_per_1000_runs_usd": round(cost_total * 1000.0, 4) if cost_total is not None else None,
         "total_tool_result_chars": tool_result_chars,
         "max_tool_result_chars": max_tool_result_chars,
         "claims_total": int(root_attrs.get("traceledger.claims.total") or 0),
@@ -247,8 +255,8 @@ COMPARISON_KEYS = [
 ]
 
 
-def pct_change(before: float, after: float) -> Optional[float]:
-    if before == 0:
+def pct_change(before: float | None, after: float | None) -> Optional[float]:
+    if before is None or after is None or before == 0:
         return None
     return round((after - before) / before * 100.0, 1)
 
@@ -256,8 +264,8 @@ def pct_change(before: float, after: float) -> Optional[float]:
 def compare_metrics(buggy: Dict[str, Any], fixed: Dict[str, Any]) -> Dict[str, Any]:
     rows = []
     for key, label, unit, lower_is_better in COMPARISON_KEYS:
-        before = buggy.get(key, 0)
-        after = fixed.get(key, 0)
+        before = buggy.get(key)
+        after = fixed.get(key)
         rows.append(
             {
                 "key": key,
@@ -265,10 +273,10 @@ def compare_metrics(buggy: Dict[str, Any], fixed: Dict[str, Any]) -> Dict[str, A
                 "unit": unit,
                 "before": before,
                 "after": after,
-                "delta_pct": pct_change(float(before), float(after)),
-                "delta_abs": round(float(after) - float(before), 9),
+                "delta_pct": pct_change(before, after),
+                "delta_abs": round(float(after) - float(before), 9) if before is not None and after is not None else None,
                 "lower_is_better": lower_is_better,
-                "changed": before != after,
+                "changed": before != after if before is not None and after is not None else None,
             }
         )
     return {

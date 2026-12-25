@@ -13,6 +13,8 @@ from .metrics import CAPTURE_NOTICE, compare_metrics
 
 
 def _fmt(value: Any, unit: str) -> str:
+    if value is None:
+        return "unknown"
     if isinstance(value, float):
         if unit == "USD":
             return f"${value:.6f}"
@@ -41,6 +43,8 @@ def _fmt_change(row: Dict[str, Any]) -> str:
     """
     if row["delta_pct"] is not None:
         return _fmt_delta(row["delta_pct"])
+    if row.get("before") is None or row.get("after") is None:
+        return "unknown"
     delta = row.get("delta_abs", row["after"] - row["before"])
     unit = row["unit"]
     sign = "+" if delta > 0 else ""
@@ -132,7 +136,7 @@ def render_markdown_report(payload: Dict[str, Any]) -> str:
         b_lat = f"{b['duration_ms']:.0f} ms" if "duration_ms" in b else "—"
         f_lat = f"{f['duration_ms']:.0f} ms" if "duration_ms" in f else "—"
         lines.append(
-            f"| {i + 1} | {b.get('input_tokens', '—')} | {f.get('input_tokens', '—')} | "
+            f"| {i + 1} | {_fmt(b.get('input_tokens'), 'tokens')} | {_fmt(f.get('input_tokens'), 'tokens')} | "
             f"{b_lat} | {f_lat} |"
         )
 
@@ -179,8 +183,8 @@ def print_summary(runs: Dict[str, Any]) -> None:
             f"failed_tool_calls={m['failed_tool_calls']}"
         )
         print(
-            f"    tokens: input={m['input_tokens']:,} output={m['output_tokens']:,} "
-            f"total={m['total_tokens']:,}  est_cost=${m['estimated_cost_total_usd']:.6f}"
+            f"    tokens: input={_fmt(m['input_tokens'], 'tokens')} output={_fmt(m['output_tokens'], 'tokens')} "
+            f"total={_fmt(m['total_tokens'], 'tokens')}  est_cost={_fmt(m['estimated_cost_total_usd'], 'USD')}"
         )
         print(
             f"    http_attempts={m['http_attempts']}  retries={m['retry_attempts']}  "

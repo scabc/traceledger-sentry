@@ -114,7 +114,7 @@ def _error(code,body=b"API_KEY_PRIVATE",retry_after="10000000000"):
 
 def test_live_retries_transient_failures_but_caps_delay(monkeypatch):
     client=LiveLLMClient("dummy",base_url="https://example.test",max_retry_delay_s=.01)
-    opener=_Opener([_error(429),_error(503),_Response(b'{"ok":true}')])
+    opener=_Opener([_error(429,retry_after=".01"),_error(503,retry_after=".01"),_Response(b'{"ok":true}')])
     client._opener=opener;waits=[]
     monkeypatch.setattr("agent_app.llm.time.sleep",waits.append)
     assert client._post_json("/chat/completions",{})=={"ok":True}
@@ -163,3 +163,49 @@ def test_zero_baseline_absolute_delta_and_bounded_caches():
         extract_passages("one unique sentence. Two test sentences.", "test")
     assert _normalize_url_cached.cache_info().hits==1
     assert _indexed_document.cache_info().hits==1
+
+@pytest.mark.parametrize("status", ["deadline_exceeded","permission_denied","resource_exhausted","unavailable","internal_error","data_loss",{"code":2},{"code":"STATUS_CODE_ERROR"}])
+def test_sentry_failure_status_is_counted_without_http(status):
+    r=audit({"spans":[{"trace_id":"a"*32,"span_id":"c"*16,"status":status,"attributes":{"gen_ai.operation.name":"execute_tool"}}]})
+    assert r["traces"][0]["summary"]["failed_tools"]==1
+    assert any(f["rule"]=="tool-failure" for f in r["traces"][0]["findings"])
+
+
+@pytest.mark.parametrize("status", [None,"unknown","cancelled","ok",{"code":0},{"code":1}])
+def test_sentry_nonfailure_status_not_guessed(status):
+    r=audit({"spans":[{"trace_id":"a"*32,"span_id":"c"*16,"status":status,"attributes":{"gen_ai.operation.name":"execute_tool"}}]})
+    assert r["traces"][0]["summary"]["failed_tools"]==0
+
+
+def test_live_retry_after_above_budget_never_retries_early(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from email.utils import format_datetime
+    for header in ("60","1e999",format_datetime(datetime.now(timezone.utc)+timedelta(minutes=2),usegmt=True)):
+        client=LiveLLMClient("dummy",base_url="https://example.test",max_retry_delay_s=5)
+        opener=_Opener([_error(429,retry_after=header)])
+        client._opener=opener
+        waits=[]
+        monkeypatch.setattr("agent_app.llm.time.sleep",waits.append)
+        with pytest.raises(RuntimeError,match="Retry-After exceeds retry wait budget"):
+            client._post_json("/chat/completions",{})
+        assert opener.calls==1 and waits==[]
+
+
+def test_raw_sentry_transaction_does_not_silently_lose_root():
+    with pytest.raises(AuditInputError,match="transaction envelope"):
+        audit({"type":"transaction","contexts":{"trace":{"trace_id":"a"*32}},"spans":[{"span_id":"b"*16}]})
+
+
+def test_missing_metrics_do_not_show_zero_or_pct_change():
+    from agent_app.reporting import _fmt_change
+    row=compare_metrics({"total_tokens":500},{"total_tokens":None})["by_key"]["total_tokens"]
+    assert row["delta_abs"] is None and row["delta_pct"] is None
+    assert _fmt_change(row)=="unknown"
+
+def test_chart_unknown_resource_measurement_is_rendered(tmp_path):
+    from agent_app.charts import make_before_after_chart
+    b,c=capture("buggy"),capture("fixed")
+    c["metrics"]["input_tokens"]=None
+    c["metrics"]["estimated_cost_total_usd"]=None
+    result=make_before_after_chart(b,c,tmp_path/"unknown.png")
+    assert result.exists() and result.stat().st_size>0

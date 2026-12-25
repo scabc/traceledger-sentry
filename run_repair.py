@@ -52,6 +52,17 @@ def _child(policy, work, time_scale):
     if result.returncode!=0: raise RuntimeError("Fixture replay failed")
     return json.loads((config/"traces/fixed_spans.json").read_text(encoding="utf-8"))
 
+def _patch_target(policy: Path) -> tuple[str,str]:
+    """Return a relative diff target and a human-readable application base."""
+    resolved=policy.resolve()
+    if resolved == (ROOT/"repair_lab/policy.py").resolve():
+        return "repair_lab/policy.py", "project root"
+    try:
+        return resolved.relative_to(Path.cwd().resolve()).as_posix(), "working directory at generation"
+    except ValueError:
+        return resolved.name, "selected policy's parent directory"
+
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command",choices=["repair","_replay"],nargs="?",default="repair")
@@ -65,13 +76,16 @@ def main(argv=None):
     try:
         # Resolve paths before entering the temp workspace. Neither the source
         # path nor an existing output directory is written by this workflow.
-        source=args.policy.read_text(encoding="utf-8");parse_policy(source)
+        policy=args.policy.resolve()
+        source=policy.read_bytes().decode("utf-8");parse_policy(source)
+        label,patch_base=_patch_target(policy)
         out=args.out_dir.resolve();out.mkdir(parents=True,exist_ok=False)
         with tempfile.TemporaryDirectory(prefix="traceledger-repair-") as temp:
             sandbox=Path(temp)
             baseline_capture=_child(source,sandbox/"baseline",args.time_scale)
             baseline=audit(baseline_capture)
-            proposed,patch,proposal=plan(source,baseline)
+            proposed,patch,proposal=plan(source,baseline,source_label=label)
+            proposal["patch_base"]=patch_base
             if not patch:
                 decision={"status":"no_patch","reason":"No applicable allowlisted changes","gate":None}
                 _write(out/"repair-report.json",{"schema":SCHEMA,"proposal":proposal,"decision":decision,"baseline":baseline})
@@ -83,7 +97,7 @@ def main(argv=None):
             decision=decide(baseline,candidate,proposal,expected_verdicts=EXPECTED_VERDICTS,
                             captured_verdicts=metrics["verdicts"],finished=metrics["finish_reason"]=="complete")
             # Detect concurrent source change and refuse validated status.
-            if digest(args.policy.read_text(encoding="utf-8"))!=proposal["source_sha256"]:
+            if digest(policy.read_bytes().decode("utf-8"))!=proposal["source_sha256"]:
                 decision["status"]="rejected";decision["source_changed_during_replay"]=True
             filename="validated.patch" if decision["status"]=="validated" else "rejected.patch"
             (out/filename).write_text(patch,encoding="utf-8")
@@ -92,7 +106,7 @@ def main(argv=None):
             html=render_report([baseline,candidate],decision["gate"])
             # The existing report HTML is escaped; add own static summary.
             from html import escape
-            summary=f'<section class="panel"><div class="overline">Repair verdict</div><h2>{escape(decision["status"].upper())}</h2><p>Patch intentionally not applied. Review source hash and evidence before applying.</p><pre style="white-space:pre-wrap">{escape(patch)}</pre></section>'
+            summary=f'<section class="panel"><div class="overline">Repair verdict</div><h2>{escape(decision["status"].upper())}</h2><p>Patch intentionally not applied. Review source hash and evidence before applying from the {escape(patch_base)}.</p><pre style="white-space:pre-wrap">{escape(patch)}</pre></section>'
             html=html.replace('<div class="filters"',summary+'<div class="filters"',1)
             (out/"repair-report.html").write_text(html,encoding="utf-8")
             # Captures contain only the known fictional corpus. Kept separately

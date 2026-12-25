@@ -10,6 +10,7 @@ documented in :mod:`agent_app.config`.
 from __future__ import annotations
 
 import math
+import re
 from typing import Dict, Tuple
 
 from .config import DEFAULT_PRICING, PRICING_NOTE, PRICING_USD_PER_MILLION
@@ -33,7 +34,7 @@ def pricing_for(model: str) -> Tuple[Dict[str, float], bool]:
         return PRICING_USD_PER_MILLION[model], True
     # allow versioned names such as gpt-4o-mini-2024-07-18 to match the base id
     for known, price in PRICING_USD_PER_MILLION.items():
-        if model.startswith(known):
+        if re.fullmatch(re.escape(known)+r"-[0-9]{4}-[0-9]{2}-[0-9]{2}", model):
             return price, True
     return DEFAULT_PRICING, False
 

@@ -57,3 +57,7 @@ The patch is only labeled validated if every targeted actionable finding disappe
 ## V4 review hardening
 
 New writes use `traceledger.trace_capture.v2`, `traceledger.*` and `traceledger.cost.{input,output,total}_usd`. V1 misspellings and USD aliases are normalized by all local readers; archived captures remain unchanged. Live calls accept optional explicit `claim_id`, normalized formatting for focus, and do not guess semantic paraphrases. Validate base URLs, cap response bytes and retry delays, reject redirects, and omit provider error bodies. Install via `pip install .`; use optional `.[charts]` and `.[dev,charts]`. See [remediation checklist](REMEDIATION.md) for verification and pending publication steps.
+
+## V4.1 independent review follow-up
+
+Missing or invalid model usage remains unknown in the capture, report and gate; explicit zero is preserved. A budgeted live agent stops before another model turn if usage is unknown. Estimated USD is omitted if the response model/price is unknown. Standard Sentry failure statuses (including deadline exceeded) are recognized; whole Sentry transaction envelopes must be exported as root and child spans first. Retry-After greater than the delay budget aborts the retry instead of shortening the server wait. Malformed/empty model replies produce an incomplete error report. For a custom `--policy` file, check the report's `source` and `patch_base` and apply the patch from that working directory or from the selected policy's parent as indicated.

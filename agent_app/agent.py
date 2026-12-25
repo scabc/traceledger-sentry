@@ -25,7 +25,7 @@ from .config import (
     PIPELINE_NAME,
     AgentConfig,
 )
-from .costs import estimate_cost_usd
+from .costs import estimate_cost_usd, pricing_for
 from .llm import LLMClient, ModelResponse, ToolCall, build_assistant_message, compact_json
 from .scripts_sim import buggy_final_state, fixed_final_state
 from .tracing import response_to_sentry_output, to_sentry_messages
@@ -63,7 +63,7 @@ class RunResult:
     verdict_summary: dict
     finish_reason: str
     turns: int
-    total_tokens: int
+    total_tokens: int | None
     capture_kind: str
     started_at: str
     ended_at: str
@@ -102,7 +102,7 @@ class TraceLedgerAgent:
 
         started_wall = time.time()
         started_at = datetime.now(timezone.utc).isoformat()
-        total_tokens = 0
+        total_tokens: int | None = 0
         turns = 0
         final_answer = ""
         verdict_summary: Dict[str, object] = {}
@@ -144,12 +144,13 @@ class TraceLedgerAgent:
                 trace_id = root_span.trace_id or ""
 
                 for turn in range(max_turns):
-                    if (
-                        self.config.token_budget is not None
-                        and total_tokens >= self.config.token_budget
-                    ):
-                        finish_reason = "token_budget"
-                        break
+                    if self.config.token_budget is not None:
+                        if total_tokens is None:
+                            finish_reason = "usage_unknown"
+                            break
+                        if total_tokens >= self.config.token_budget:
+                            finish_reason = "token_budget"
+                            break
 
                     turns += 1
                     chat_attributes = {
@@ -170,12 +171,27 @@ class TraceLedgerAgent:
                     with sentry_sdk.start_span(
                         name=f"chat {self.model}", attributes=chat_attributes
                     ) as chat_span:
-                        response: ModelResponse = self.llm.chat(
-                            system=system, messages=messages, tools=tool_defs, turn=turn
-                        )
+                        try:
+                            response: ModelResponse = self.llm.chat(
+                                system=system, messages=messages, tools=tool_defs, turn=turn
+                            )
+                        except RuntimeError:
+                            if self.mode != "live":
+                                raise
+                            # Preserve the provider failure as a failed span and
+                            # return an incomplete evidence report, not a false stop.
+                            chat_span.status = "error"
+                            chat_span.set_attribute("error.type", "model_response_error")
+                            chat_span.set_attribute("traceledger.usage.complete", False)
+                            total_tokens = None
+                            finish_reason = "model_error"
+                            break
                         self._finish_chat_span(chat_span, response, turn)
 
-                    total_tokens += response.input_tokens + response.output_tokens
+                    if total_tokens is not None and response.input_tokens is not None and response.output_tokens is not None:
+                        total_tokens += response.input_tokens + response.output_tokens
+                    else:
+                        total_tokens = None
                     messages.append(build_assistant_message(response.text, response.tool_calls))
 
                     if response.tool_calls:
@@ -191,7 +207,7 @@ class TraceLedgerAgent:
                             )
                     else:
                         final_answer = response.text
-                        finish_reason = "complete"
+                        finish_reason = "complete" if response.finish_reason == "stop" else "model_incomplete"
                         break
 
                 if self.mode == "live":
@@ -210,6 +226,8 @@ class TraceLedgerAgent:
                     if not final_answer:
                         final_answer = render_fixed_report(assess_all_from_tool_messages(messages))
 
+                if finish_reason == "model_error":
+                    root_span.status = "error"
                 self._finish_root_span(
                     root_span,
                     final_answer=final_answer,
@@ -241,7 +259,11 @@ class TraceLedgerAgent:
     # ------------------------------------------------------------- span attrs
 
     def _finish_chat_span(self, span, response: ModelResponse, turn: int) -> None:
-        cost = estimate_cost_usd(self.model, response.input_tokens, response.output_tokens)
+        # Use the reported response model, not the requested alias. An
+        # unknown price or incomplete usage is not a zero-cost invocation.
+        _, price_known = pricing_for(response.response_model)
+        price_known = price_known and response.response_model_reported
+        usage_complete = response.input_tokens is not None and response.output_tokens is not None
         span.set_attribute("gen_ai.response.id", response.response_id)
         span.set_attribute("gen_ai.response.model", response.response_model)
         span.set_attribute(
@@ -253,14 +275,19 @@ class TraceLedgerAgent:
             "gen_ai.output.messages",
             json.dumps(response_to_sentry_output(response), ensure_ascii=False),
         )
-        span.set_attribute("gen_ai.usage.input_tokens", int(response.input_tokens))
-        span.set_attribute("gen_ai.usage.output_tokens", int(response.output_tokens))
-        span.set_attribute(
-            "gen_ai.usage.total_tokens", int(response.input_tokens + response.output_tokens)
-        )
-        span.set_attribute("traceledger.cost.input_usd", float(cost["input_usd"]))
-        span.set_attribute("traceledger.cost.output_usd", float(cost["output_usd"]))
-        span.set_attribute("traceledger.cost.total_usd", float(cost["total_usd"]))
+        if response.input_tokens is not None:
+            span.set_attribute("gen_ai.usage.input_tokens", response.input_tokens)
+        if response.output_tokens is not None:
+            span.set_attribute("gen_ai.usage.output_tokens", response.output_tokens)
+        span.set_attribute("traceledger.usage.complete", usage_complete)
+        span.set_attribute("traceledger.cost.price_known", price_known)
+        if response.input_tokens is not None and response.output_tokens is not None:
+            span.set_attribute("gen_ai.usage.total_tokens", response.input_tokens + response.output_tokens)
+            if price_known:
+                cost = estimate_cost_usd(response.response_model, response.input_tokens, response.output_tokens)
+                span.set_attribute("traceledger.cost.input_usd", float(cost["input_usd"]))
+                span.set_attribute("traceledger.cost.output_usd", float(cost["output_usd"]))
+                span.set_attribute("traceledger.cost.total_usd", float(cost["total_usd"]))
         span.set_attribute("traceledger.turn", turn + 1)
 
     def _finish_root_span(
@@ -269,7 +296,7 @@ class TraceLedgerAgent:
         final_answer: str,
         finish_reason: str,
         turns: int,
-        total_tokens: int,
+        total_tokens: int | None,
         verdict_summary: Dict[str, object],
     ) -> None:
         span.set_attribute(
@@ -286,7 +313,9 @@ class TraceLedgerAgent:
         )
         span.set_attribute("traceledger.finish_reason", finish_reason)
         span.set_attribute("traceledger.turns", int(turns))
-        span.set_attribute("traceledger.tokens.total", int(total_tokens))
+        span.set_attribute("traceledger.usage.complete", total_tokens is not None)
+        if total_tokens is not None:
+            span.set_attribute("traceledger.tokens.total", total_tokens)
         span.set_attribute("traceledger.claims.total", int(verdict_summary.get("total", 0)))
         span.set_attribute("traceledger.claims.correct", int(verdict_summary.get("correct", 0)))
         span.set_attribute("traceledger.citations", int(verdict_summary.get("citations", 0)))

@@ -145,6 +145,9 @@ def main(argv=None) -> int:
         print(f"Report: {out_dir / 'results' / 'before_after_report.md'}")
     print(f"Metrics: {out_dir / 'results' / 'metrics.json'}")
     print(f"Dashboard: {out_dir / 'results' / 'dashboard.html'}")
+    if mode == "live" and any(run.result.finish_reason != "complete" for run in runs.values()):
+        print("Live run incomplete; inspect the captured report.", file=sys.stderr)
+        return 1
     return 0
 
 

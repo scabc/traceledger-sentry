@@ -12,7 +12,7 @@ Scope: harden the V3 repair branch, preserve the original challenge and existing
 
 ## P1 — security and reliability
 
-- [x] Live client validates base URLs (HTTP(S), host, no credentials/query/fragment); rejects redirects; bounds success body size, discards error bodies; retries 429/5xx with capped Retry-After/exponential delay. Does not retry ambiguous network failures.
+- [x] Live client validates base URLs (HTTP(S), host, no credentials/query/fragment); rejects redirects; bounds success body size, discards error bodies; retries 429/5xx with bounded exponential fallback; respects Retry-After or stops if it exceeds budget. Does not retry ambiguous network failures.
 - [x] Recorder bound to each TeeTransport factory instead of global class state. Concurrent global SDK initialization is still not a general per-agent isolation API.
 - [x] Narrow CLI validation exceptions; safe field paths and JSON line/column, no raw input.
 - [x] Zero-baseline changes show absolute differences; no meaningless percentage.
@@ -36,4 +36,13 @@ Scope: harden the V3 repair branch, preserve the original challenge and existing
 - [x] 1280×720 social preview (editable SVG and PNG), based on original fixture comparison; README embeds original captured trace charts and installation instructions.
 - [ ] Publish GitHub Pages and confirm actual public URL/links. Requires approval.
 - [ ] Set repository About, topics, social preview and publish release, or update exhibition entry. Requires approval; no changes made.
-- [ ] Remote CI execution verified (workflow needs to run on GitHub).
+- [x] V4 remote CI completed successfully across Python 3.10–3.13. See the [V4 CI run](https://github.com/scabc/traceledger-sentry/actions/runs/51827061529).
+
+
+## V4.1 — independent Astra review follow-up
+
+- [x] Missing and malformed provider usage remains unknown throughout spans, metrics, HTML, CLI and audit gates; known zero remains zero. Explicit unknown price is not a billable cost estimate. Budgeted agents stop before another paid turn when usage is unknown.
+- [x] Sentry explicit failure statuses, including deadline exceeded, are counted; unset, cancelled and unknown statuses are not guessed to be errors. Full transaction envelopes are rejected with a specific import hint.
+- [x] Retry-After is a minimum waiting requirement: when it exceeds the delay budget, stop instead of sending another early request. Valid in-budget delays are honored; invalid or missing headers retain bounded fallback.
+- [x] Missing/empty/invalid model choices, message, tool calls and content are rejected. Live failures produce an incomplete evidence report and error span rather than normal completion; the CLI writes reports and exits nonzero.
+- [x] Custom policy repair patch header and report use actual relative target and application base; CRLF, spaces and a missing final newline validated by real git apply --check. Source is not modified.

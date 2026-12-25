@@ -20,7 +20,7 @@ from matplotlib.patches import FancyBboxPatch, FancyArrowPatch, Patch
 
 from .config import PRICING_NOTE
 from .metrics import compare_metrics
-from .telemetry import canonical_attrs, parse_bool
+from .telemetry import canonical_attrs, parse_bool, span_failed
 
 # Keep "$0.15" literal instead of matplotlib mathtext.
 plt.rcParams["text.parse_math"] = False
@@ -93,7 +93,7 @@ def _draw_waterfall_panel(ax, capture: Dict[str, Any], panel_title: str) -> None
             text_color = "white"
         elif op == "execute_tool":
             is_cache = parse_bool(attrs.get("traceledger.cache.hit")) is True
-            if status == "error":
+            if span_failed(status,attrs.get("http.response.status_code")):
                 color = COLOR_TOOL_ERR
             elif is_cache:
                 color = COLOR_CACHE
@@ -106,7 +106,7 @@ def _draw_waterfall_panel(ax, capture: Dict[str, Any], panel_title: str) -> None
             if attempts > 1:
                 notes.append(f"{attempts} attempts")
             code = attrs.get("http.response.status_code")
-            if status == "error" and code:
+            if span_failed(status,code) and code:
                 notes.append(f"HTTP {code}")
             note = ("  ·  " + " · ".join(notes)) if notes else ""
             label = f"execute_tool web_fetch  ({_ms_label(span['duration_ms'])}){note}"
@@ -165,8 +165,8 @@ def _draw_waterfall_panel(ax, capture: Dict[str, Any], panel_title: str) -> None
         f"total {_ms_label(metrics['latency_ms'])}  ·  {metrics['chat_calls']} model calls  ·  "
         f"{metrics['tool_calls']} tool calls  ·  {metrics['failed_tool_calls']} failed  ·  "
         f"{metrics['http_attempts']} HTTP attempts  ·  {metrics['duplicate_fetches']} duplicate fetches  ·  "
-        f"{metrics['cache_hits']} cache hits  ·  {metrics['input_tokens']:,} input tokens  ·  "
-        f"${metrics['estimated_cost_total_usd']:.5f} est."
+        f"{metrics['cache_hits']} cache hits  ·  {_fmt_cell(metrics['input_tokens'], 'tokens')} input tokens  ·  "
+        f"{_fmt_cell(metrics['estimated_cost_total_usd'], 'USD')} est."
     )
     ax.text(0.0, 1.014, subtitle, transform=ax.transAxes, fontsize=8.8, color=LIGHT_MUTED, va="bottom")
 
@@ -227,24 +227,25 @@ def make_waterfall_chart(buggy: Dict[str, Any], fixed: Dict[str, Any], out_path:
 # 02 — before/after metric bars
 # ---------------------------------------------------------------------------
 
-def _bar_pair(ax, title: str, subtitle: str, before: float, after: float,
+def _bar_pair(ax, title: str, subtitle: str, before: float | None, after: float | None,
               fmt, delta_text: str, lower_is_better: bool = True) -> None:
     ax.set_facecolor(LIGHT_PANEL)
     colors = [COLOR_BUGGY, COLOR_FIXED]
-    bars = ax.bar([0, 1], [before, after], width=0.56, color=colors, zorder=3)
-    top = max(before, after, 1e-12)
-    ax.set_ylim(0, top * 1.42)
-
-    for bar, value in zip(bars, [before, after]):
-        ax.text(
-            bar.get_x() + bar.get_width() / 2.0,
-            value + top * 0.04,
-            fmt(value),
-            ha="center", va="bottom", fontsize=13, fontweight="bold", color=LIGHT_TEXT,
-        )
-
-    good = (after < before) if lower_is_better else (after > before)
-    badge_color = "#1E8E4E" if good else ("#C0392B" if after != before else LIGHT_MUTED)
+    values=[before,after]
+    known=[(i,v) for i,v in enumerate(values) if v is not None]
+    top=max([v for _,v in known]+[1e-12])
+    ax.set_ylim(0,top*1.42)
+    for i,value in enumerate(values):
+        if value is None:
+            ax.text(i,top*.15,"unknown",ha="center",va="bottom",fontsize=12,color=LIGHT_MUTED)
+        else:
+            ax.bar(i,value,width=.56,color=colors[i],zorder=3)
+            ax.text(i,value+top*.04,fmt(value),ha="center",va="bottom",fontsize=13,fontweight="bold",color=LIGHT_TEXT)
+    if before is None or after is None:
+        badge_color=LIGHT_MUTED
+    else:
+        good=(after<before) if lower_is_better else (after>before)
+        badge_color="#1E8E4E" if good else ("#C0392B" if before!=after else LIGHT_MUTED)
     ax.text(
         0.5, 0.90, delta_text, transform=ax.transAxes, ha="center", va="center",
         fontsize=12.5, fontweight="bold", color=badge_color,
@@ -266,7 +267,10 @@ def _bar_pair(ax, title: str, subtitle: str, before: float, after: float,
 def _delta_label(row: dict) -> str:
     d = row["delta_pct"]
     if d is None:
-        return "n/a"
+        if row.get("before") is None or row.get("after") is None:
+            return "unknown"
+        delta=row.get("delta_abs", row["after"]-row["before"])
+        return f"{delta:+g} (absolute)"
     arrow = "↓" if d < 0 else ("↑" if d > 0 else "→")
     return f"{arrow} {abs(d):.0f}%"
 
@@ -290,7 +294,7 @@ def make_before_after_chart(buggy: Dict[str, Any], fixed: Dict[str, Any], out_pa
     _bar_pair(
         axes[0][1], "Input tokens (sum over turns)",
         "gen_ai.usage.input_tokens on chat spans",
-        float(by_key["input_tokens"]["before"]), float(by_key["input_tokens"]["after"]),
+        by_key["input_tokens"]["before"], by_key["input_tokens"]["after"],
         fmt=lambda v: f"{v:,.0f}",
         delta_text=_delta_label(by_key["input_tokens"]),
     )
@@ -298,8 +302,8 @@ def make_before_after_chart(buggy: Dict[str, Any], fixed: Dict[str, Any], out_pa
     _bar_pair(
         axes[0][2], "Estimated cost per run (USD)",
         "list-price estimate for measured tokens",
-        float(by_key["estimated_cost_total_usd"]["before"]),
-        float(by_key["estimated_cost_total_usd"]["after"]),
+        by_key["estimated_cost_total_usd"]["before"],
+        by_key["estimated_cost_total_usd"]["after"],
         fmt=lambda v: f"${v:.5f}",
         delta_text=_delta_label(by_key["estimated_cost_total_usd"]),
     )
@@ -314,7 +318,7 @@ def make_before_after_chart(buggy: Dict[str, Any], fixed: Dict[str, Any], out_pa
 
     _bar_pair(
         axes[1][1], "Failed tool calls",
-        "execute_tool spans with status=error",
+        "execute_tool spans with explicit failure status",
         float(by_key["failed_tool_calls"]["before"]), float(by_key["failed_tool_calls"]["after"]),
         fmt=lambda v: f"{v:.0f}",
         delta_text=_delta_label(by_key["failed_tool_calls"]),
@@ -334,7 +338,7 @@ def make_before_after_chart(buggy: Dict[str, Any], fixed: Dict[str, Any], out_pa
     )
     fig.text(
         0.045, 0.925,
-        "Deterministic simulated run (no API key): every number comes from the real sentry-sdk 3.x spans in "
+        "Captured agent runs: every available number comes from the real sentry-sdk spans in "
         "traces/buggy_spans.json and traces/fixed_spans.json. Not a Sentry UI screenshot.",
         fontsize=9.8, color=LIGHT_MUTED, ha="left",
     )
@@ -494,15 +498,15 @@ def make_architecture_diagram(buggy: Dict[str, Any], fixed: Dict[str, Any], out_
          f"no URL normalisation · no cache · blind retries incl. HTTP 404 · generic ToolExecutionError\n"
          f"full raw pages re-sent every turn · no turn/token budget\n"
          f"⇒ {b['latency_ms']/1000:.1f} s · {b['tool_calls']} tool calls · {b['failed_tool_calls']} failed · "
-         f"{b['duplicate_fetches']} duplicate fetches · {b['input_tokens']:,} input tokens · "
-         f"${b['estimated_cost_total_usd']:.5f} · {b['claims_correct']}/6 verdicts",
+         f"{b['duplicate_fetches']} duplicate fetches · {_fmt_cell(b['input_tokens'], 'tokens')} input tokens · "
+         f"{_fmt_cell(b['estimated_cost_total_usd'], 'USD')} · {b['claims_correct']}/6 verdicts",
          face="#FFF0F0", edge="#E03131", title_color="#7C1414", title_size=11, body_size=8.1, body_gap=0.4)
     _box(ax, 51, 0.3, 47, 7.3, "AFTER — fixed profile",
          f"normalise URL + TTL cache · retry 429/5xx with backoff / Retry-After · fail fast 404\n"
          f"structured error kinds · focus passages instead of whole pages · max 4 turns / 8k tokens\n"
          f"⇒ {f['latency_ms']/1000:.1f} s · {f['tool_calls']} tool calls · {f['failed_tool_calls']} failed · "
-         f"{f['duplicate_fetches']} duplicate fetches · {f['cache_hits']} cache hit · {f['input_tokens']:,} input tokens · "
-         f"${f['estimated_cost_total_usd']:.5f} · {f['claims_correct']}/6 verdicts",
+         f"{f['duplicate_fetches']} duplicate fetches · {f['cache_hits']} cache hit · {_fmt_cell(f['input_tokens'], 'tokens')} input tokens · "
+         f"{_fmt_cell(f['estimated_cost_total_usd'], 'USD')} · {f['claims_correct']}/6 verdicts",
          face="#EEFBEF", edge="#2F9E44", title_color="#1B4332", title_size=11, body_size=8.1, body_gap=0.4)
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -516,6 +520,8 @@ def make_architecture_diagram(buggy: Dict[str, Any], fixed: Dict[str, Any], out_
 # ---------------------------------------------------------------------------
 
 def _fmt_cell(value: Any, unit: str) -> str:
+    if value is None:
+        return "unknown"
     if unit == "USD":
         return f"${float(value):.6f}"
     if unit == "ms":
@@ -566,7 +572,7 @@ def make_metrics_table(buggy: Dict[str, Any], fixed: Dict[str, Any], out_path: P
                 color="#1E8E4E", va="center", ha="right", fontweight="bold")
         d = row["delta_pct"]
         if d is None:
-            txt, color = "n/a", LIGHT_MUTED
+            txt, color = _delta_label(row), LIGHT_MUTED
         else:
             good = (d < 0) if row["lower_is_better"] else (d > 0)
             txt = ("↓ " if d < 0 else ("↑ " if d > 0 else "→ ")) + f"{abs(d):.1f}%"

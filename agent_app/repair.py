@@ -7,6 +7,7 @@ from dataclasses import replace
 import difflib
 import hashlib
 import math
+from pathlib import PurePosixPath
 from typing import Any
 
 from .audit import compare
@@ -88,7 +89,10 @@ def _replace_literals(source: str, changes: dict[str, Any]) -> str:
     if parse_policy(candidate)!=expected: raise ValueError("Patch verification failed")
     return candidate
 
-def plan(source: str, baseline: dict):
+def plan(source: str, baseline: dict, *, source_label: str = SOURCE_LABEL):
+    path=PurePosixPath(source_label)
+    if path.is_absolute() or not path.parts or any(part in (".","..") for part in path.parts) or any(ord(c)<32 or c=="\\" for c in source_label):
+        raise ValueError("Repair patch path must be a safe relative file path")
     values=parse_policy(source)
     changes={}
     recipes=[]
@@ -108,8 +112,9 @@ def plan(source: str, baseline: dict):
             changes.update(proposed)
             recipes.append({"rule":rule,"recipe":RECIPE_NAMES[rule],"trace_id":trace["trace_id"],"span_ids":f["span_ids"],"fields":sorted(proposed)})
     candidate=_replace_literals(source,changes) if changes else source
-    patch="".join(difflib.unified_diff(source.splitlines(keepends=True),candidate.splitlines(keepends=True),fromfile="a/"+SOURCE_LABEL,tofile="b/"+SOURCE_LABEL))
-    return candidate,patch,{"source":SOURCE_LABEL,"source_sha256":digest(source),"candidate_sha256":digest(candidate),"changes":[{"field":k,"before":values[k],"after":v} for k,v in sorted(changes.items())],"recipes":recipes,"no_direct_recipe":sorted(unsupported)}
+    chunks=difflib.unified_diff(source.splitlines(keepends=True),candidate.splitlines(keepends=True),fromfile="a/"+source_label,tofile="b/"+source_label)
+    patch="".join(line if line.endswith("\n") else line+"\n\\ No newline at end of file\n" for line in chunks)
+    return candidate,patch,{"source":source_label,"source_sha256":digest(source),"candidate_sha256":digest(candidate),"changes":[{"field":k,"before":values[k],"after":v} for k,v in sorted(changes.items())],"recipes":recipes,"no_direct_recipe":sorted(unsupported)}
 
 def _actionable(report):
     return Counter(f["rule"] for t in report["traces"] for f in t["findings"] if f["severity"] in {"high","medium"})

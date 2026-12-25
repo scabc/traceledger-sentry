@@ -8,7 +8,7 @@ from .claims import CLAIMS, EXPECTED_VERDICTS
 from .metrics import CAPTURE_NOTICE, compare_metrics
 from .reporting import _fmt, _fmt_change
 from .html_ui import DASHBOARD_CSS, DOCUMENT_END, document_start, escape_html as _e
-from .telemetry import canonical_attrs, parse_bool
+from .telemetry import canonical_attrs, parse_bool, span_failed, usage_count
 
 
 def _verdict(value: str) -> str:
@@ -56,10 +56,10 @@ def render_dashboard(runs: Dict[str, Any]) -> str:
             duration = max(0.0, float(span.get("duration_ms", 0)))
             left, width = min(100, start/peak*100), min(100, duration/peak*100)
             width = min(width, 100-left)
-            kind = "failed" if span.get("status") == "error" else "model" if op == "chat" else "tool" if op == "execute_tool" else "root"
+            kind = "failed" if span_failed(span.get("status"), attrs.get("http.response.status_code")) else "model" if op == "chat" else "tool" if op == "execute_tool" else "root"
             meta = []
             if op == "chat":
-                meta = [f'{attrs.get("gen_ai.usage.input_tokens",0):,} input tokens', f'{attrs.get("gen_ai.usage.output_tokens",0):,} output tokens']
+                meta = [f'{_fmt(usage_count(attrs,"gen_ai.usage.input_tokens","gen_ai.usage.prompt_tokens"),"tokens")} input tokens', f'{_fmt(usage_count(attrs,"gen_ai.usage.output_tokens","gen_ai.usage.completion_tokens"),"tokens")} output tokens']
             elif op == "execute_tool":
                 meta = [f'{attrs.get("traceledger.http.attempts",0)} HTTP attempts', "cache hit" if parse_bool(attrs.get("traceledger.cache.hit")) else "no cache hit"]
                 if attrs.get("error.type"):

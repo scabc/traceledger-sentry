@@ -49,3 +49,7 @@ git apply --check repair-output/validated.patch
 ## V4 코드 리뷰 개선
 
 새 트레이스는 `traceledger.trace_capture.v2`, `traceledger.*`, 명시적인 `traceledger.cost.{input,output,total}_usd`를 사용합니다. 기존 키 오타와 달러 단위 별칭을 로컬 리더에서 정규화하며 원본 아카이브는 변경하지 않습니다. Live 호출에서 명시적 `claim_id`와 focus 형식 정규화를 지원하고 의미상 재구성을 추측하지 않습니다. URL 검증, 응답 크기·재시도 지연 제한, 리디렉션 거부 및 오류 상세 내용 보호를 적용합니다. `pip install .`로 설치하며 `.[charts]`, `.[dev,charts]`를 선택할 수 있습니다. [개선 체크리스트](REMEDIATION.md)를 참고하세요.
+
+## V4.1 독립 리뷰 개선
+
+누락되거나 잘못된 모델 사용량은 트레이스·보고서·게이트에서 알 수 없음으로 유지하며 명시적으로 측정된 0은 보존합니다. 예산이 설정된 Live 에이전트는 사용량이 불명확하면 다음 모델 호출 전에 중단합니다. 응답 모델 또는 가격이 불명확할 때 USD 추정치를 기록하지 않습니다. deadline_exceeded 등 표준 Sentry 실패 상태를 인식하고, 전체 transaction 엔벌로프는 루트 및 하위 Span으로 내보내야 합니다. Retry-After가 시간 예산을 넘으면 조기 재시도하지 않고 중단합니다. 잘못되거나 빈 모델 응답은 미완료 오류로 보고합니다. 사용자 지정 `--policy`의 패치는 실제 상대 경로 및 `patch_base`를 표시합니다.

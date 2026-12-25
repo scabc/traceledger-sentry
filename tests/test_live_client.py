@@ -218,3 +218,128 @@ def test_live_explicit_claim_id_with_shared_source_and_paraphrased_focus():
         assert "claim_id" in server.requests[0]["body"]["tools"][0]["function"]["parameters"]["properties"]
     finally:
         server.close()
+
+def test_missing_usage_never_becomes_zero_or_passing_audit(run_scenario_fn, capsys):
+    from agent_app.audit import audit, compare
+    from agent_app.dashboard import render_dashboard
+    from agent_app.reporting import print_summary, write_results
+
+    def responder(idx, body):
+        if idx:
+            response=_final_response("All claims checked.")
+            response.pop("usage")
+            response["model"]="gpt-4o-mini"
+            return response
+        response=_tool_call_response()
+        response["model"]="gpt-4o-mini"
+        response["choices"][0]["message"]["tool_calls"]=[
+            {"id":f"claim_{i}","type":"function","function":{"name":"web_fetch","arguments":json.dumps({"url":claim.cited_url,"claim_id":claim.id})}}
+            for i,claim in enumerate(CLAIMS)
+        ]
+        return response
+    server=_MockOpenAIServer(responder)
+    try:
+        run=run_scenario_fn("fixed",mode="live",model="gpt-4o-mini",api_key="test-key",base_url=server.base_url)
+        assert run.result.total_tokens is None
+        assert run.result.verdict_summary["correct"]==6
+        assert run.result.finish_reason=="complete"
+        assert run.metrics["total_tokens"] is None and run.metrics["estimated_cost_total_usd"] is None
+        turns=[s for s in run.capture["spans"] if s["attributes"].get("gen_ai.operation.name")=="chat"]
+        assert len(turns)==2
+        last=turns[-1]["attributes"]
+        assert last["traceledger.usage.complete"] is False
+        assert "gen_ai.usage.input_tokens" not in last
+        assert "gen_ai.usage.output_tokens" not in last
+        assert "traceledger.cost.total_usd" not in last
+        report=audit(run.capture)
+        assert report["traces"][0]["summary"]["total_tokens"] is None
+        assert report["traces"][0]["summary"]["cost_usd"] is None
+        assert compare(report,report)["status"]=="inconclusive"
+        assert any(f["rule"]=="missing-usage" for f in report["traces"][0]["findings"])
+        assert "unknown" in render_dashboard({"fixed":run})
+        print_summary({"fixed":run})
+        assert "est_cost=unknown" in capsys.readouterr().out
+        write_results({"fixed":run},run.trace_path.parent.parent)
+        payload=json.loads((run.trace_path.parent.parent/"results/metrics.json").read_text())
+        assert payload["scenarios"]["fixed"]["total_tokens"] is None
+    finally:
+        server.close()
+
+
+def test_usage_zero_and_unknown_model_keep_distinct_semantics(run_scenario_fn):
+    def responder(idx, body):
+        r=_final_response()
+        r["model"]="unknown-routed-model"
+        r["usage"]={"prompt_tokens":0,"input_tokens":500,"completion_tokens":0}
+        return r
+    server=_MockOpenAIServer(responder)
+    try:
+        run=run_scenario_fn("fixed",mode="live",model="gpt-4o-mini",api_key="test-key",base_url=server.base_url)
+        assert run.result.total_tokens==0
+        assert run.metrics["total_tokens"]==0
+        assert run.metrics["estimated_cost_total_usd"] is None
+        chat=next(s["attributes"] for s in run.capture["spans"] if s["attributes"].get("gen_ai.operation.name")=="chat")
+        assert chat["gen_ai.usage.input_tokens"]==0 and chat["gen_ai.usage.output_tokens"]==0
+        assert chat["traceledger.cost.price_known"] is False
+        assert "traceledger.cost.total_usd" not in chat
+    finally:
+        server.close()
+
+
+def test_missing_usage_stops_before_next_paid_turn(run_scenario_fn):
+    def responder(idx,body):
+        r=_tool_call_response_fetch_c1()
+        r.pop("usage")
+        return r
+    server=_MockOpenAIServer(responder)
+    try:
+        run=run_scenario_fn("fixed",mode="live",model="gpt-4o-mini",api_key="test-key",base_url=server.base_url)
+        assert run.result.finish_reason=="usage_unknown"
+        assert run.result.total_tokens is None
+        assert len(server.requests)==1
+    finally:
+        server.close()
+
+
+@pytest.mark.parametrize("choices", [[], None, {}, [{}], [{"message":{"content":"  "}}], [{"message":{"content":None,"tool_calls":[]}}]])
+def test_empty_or_malformed_model_response_is_not_stop(choices):
+    server=_MockOpenAIServer(lambda idx,body:{"choices":choices})
+    try:
+        llm=LiveLLMClient(api_key="test-key",base_url=server.base_url)
+        with pytest.raises(RuntimeError, match="LLM"):
+            llm.chat("system",[],[],0)
+    finally:
+        server.close()
+
+
+def test_malformed_live_reply_is_error_in_captured_run(run_scenario_fn):
+    server=_MockOpenAIServer(lambda idx,body:{"choices":[]})
+    try:
+        run=run_scenario_fn("fixed",mode="live",model="gpt-4o-mini",api_key="test-key",base_url=server.base_url)
+        assert run.result.finish_reason=="model_error"
+        assert run.metrics["total_tokens"] is None
+        assert run.metrics["estimated_cost_total_usd"] is None
+        chat=next(s for s in run.capture["spans"] if s["attributes"].get("gen_ai.operation.name")=="chat")
+        assert chat["status"]=="error"
+        assert chat["attributes"]["error.type"]=="model_response_error"
+    finally:
+        server.close()
+
+def test_live_cli_exits_nonzero_on_invalid_reply_but_writes_report(tmp_path,monkeypatch):
+    import subprocess
+    import sys
+    from pathlib import Path
+    monkeypatch.setenv("OPENAI_API_KEY","test-key")
+    monkeypatch.setenv("SENTRY_DSN","")
+    server=_MockOpenAIServer(lambda idx,body:{"choices":[]})
+    try:
+        root=Path(__file__).resolve().parents[1]
+        out=tmp_path/"live"
+        child=subprocess.run([sys.executable,str(root/"run_demo.py"),"--mode","live","--scenario","fixed","--openai-base-url",server.base_url,"--out-dir",str(out),"--no-charts"],capture_output=True,text=True,timeout=30)
+        assert child.returncode==1,child.stderr
+        assert "Live run incomplete" in child.stderr
+        report=json.loads((out/"results/metrics.json").read_text())["scenarios"]["fixed"]
+        assert report["finish_reason"]=="model_error"
+        assert report["total_tokens"] is None
+    finally:
+        server.close()

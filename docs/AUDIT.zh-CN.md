@@ -51,3 +51,7 @@ git apply --check repair-output/validated.patch
 ## V4 代码审查整改
 
 新轨迹采用 `traceledger.trace_capture.v2`、`traceledger.*` 及明确的 `traceledger.cost.{input,output,total}_usd`。所有本地读取器兼容旧版拼写与美元字段，原档案不重写。Live 调用支持显式 `claim_id` 和 focus 格式归一化，不猜测语义改写。验证 URL、限制响应字节和重试等待、拒绝重定向并脱敏错误。通过 `pip install .` 安装，可选 `.[charts]`、`.[dev,charts]`。参见[整改清单](REMEDIATION.md)。
+
+## V4.1 独立审查整改
+
+缺失或非法用量在轨迹、报告及门禁中均保持未知，明确报告的 0 仍为 0。Live 预算无法核验时，在下一次模型调用前停止。响应模型或价格未知时不写入美元估算值。识别 Sentry 标准错误状态（包括 deadline_exceeded），完整 transaction 封装需先导出为根和子 Span。Retry-After 超出等待预算时停止重试，不提前发请求。空或非法模型响应产生未完成的错误报告。自定义 `--policy` 的补丁用实际相对路径及 `patch_base` 标明应用基准目录。

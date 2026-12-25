@@ -34,11 +34,15 @@ The existing captures produce **12 findings → 1 informational finding**, with 
 
 ![Measured token and latency comparison](screenshots/02_token_latency_before_after.png)
 
+## V4.1: Independent review follow-up
+
+Missing, malformed, or incomplete provider usage is now **unknown**, not zero. The live agent stops before another paid model turn if its token budget can no longer be enforced; reports and regression gates preserve unknown token/cost values. Explicitly measured zero remains zero. An estimated USD price is recorded only when the response model and pricing are known. Standard Sentry failure statuses (including deadline exceeded) are recognized; unsupported full transaction envelopes are rejected instead of silently losing the root span. A server-required Retry-After longer than the delay budget ends the request instead of retrying early, and invalid/empty model replies produce an incomplete error result, and incomplete live CLI runs write reports then exit nonzero. Custom repair diffs now identify the selected source relative to the appropriate application directory; source files are never modified automatically.
+
 ## Compatibility and hardening
 
 New captures use `traceledger.trace_capture.v2` and `traceledger.*` attributes. All local readers normalize the misspelled v1 keys and former USD fields without rewriting archived captures; canonical fields take precedence. Sentry GenAI token usage remains on `gen_ai.usage.*`, while the project's own estimated USD values are explicitly named. Sentry's native Model Cost widget uses token usage and its pricing data ([Sentry documentation](https://docs.sentry.io/product/agents/dashboards/)).
 
-Live mode accepts a validated optional `claim_id` alongside `focus`; ambiguous paraphrases without an ID are not guessed. Provider responses have bounded size, retry count and delays; redirects are rejected and errors omit provider bodies. Retry of a model POST on 429/5xx can incur another billed request. The simulated tool schema remains unchanged so the original token benchmark is reproducible.
+Live mode accepts a validated optional `claim_id` alongside `focus`; ambiguous paraphrases without an ID are not guessed. Provider responses have bounded size, retry count and delays; a server minimum wait that exceeds the configured cap stops retries. Redirects are rejected and errors omit provider bodies. Retry of a model POST on 429/5xx can incur another billed request. The simulated tool schema remains unchanged so the original token benchmark is reproducible.
 
 Install with `pip install .` (add `.[charts]` for plotting or `.[dev,charts]` for development). Commands: `traceledger-demo`, `traceledger-audit`, `traceledger-repair`. CI is configured for Python 3.10–3.13 with offline tests and CLI smoke checks. CI runs Ruff syntax/name checks and targeted mypy checks on the migrated telemetry, claims, config, LLM and audit modules. Full-project mypy adoption is incremental.
 

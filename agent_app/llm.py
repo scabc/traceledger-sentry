@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 
 from .config import DEFAULT_MODEL, LATENCY_MODEL_MS
 from .costs import estimate_tokens
+from .telemetry import usage_count
 
 
 @dataclass
@@ -35,13 +36,14 @@ class ToolCall:
 class ModelResponse:
     text: str
     tool_calls: List[ToolCall]
-    input_tokens: int
-    output_tokens: int
+    input_tokens: int | None
+    output_tokens: int | None
     response_id: str
     response_model: str
     finish_reason: str
     latency_ms: float
     simulated: bool = False
+    response_model_reported: bool = True
 
 
 class LLMClient(Protocol):
@@ -69,24 +71,30 @@ def _valid_base_url(url: str) -> str:
     return url.rstrip("/")
 
 
-def _retry_delay(headers, attempt: int, cap: float) -> float:
+def _retry_delay(headers, attempt: int, cap: float) -> float | None:
+    """Respect Retry-After as a minimum, not a value we may shorten.
+
+    Return None when the server-required wait exceeds our retry budget.
+    Invalid/missing headers fall back to bounded local exponential delay.
+    """
     default=0.25 * (2 ** (attempt-1))
     raw=headers.get("Retry-After") if headers else None
-    if raw:
+    if raw is None or not str(raw).strip():
+        return min(cap,default)
+    try:
+        delay=float(raw)
+        if math.isnan(delay) or delay<0:
+            return min(cap,default)
+    except (TypeError,ValueError):
         try:
-            delay=float(raw)
-            if not math.isfinite(delay):
-                delay=cap if delay>0 else default
-        except (TypeError,ValueError):
-            try:
-                when=parsedate_to_datetime(raw)
-                if when.tzinfo is None: when=when.replace(tzinfo=timezone.utc)
-                delay=(when-datetime.now(timezone.utc)).total_seconds()
-            except (TypeError,ValueError,OverflowError):
-                delay=default
-    else:
-        delay=default
-    return max(0.0,min(cap,delay))
+            when=parsedate_to_datetime(raw)
+            if when.tzinfo is None: when=when.replace(tzinfo=timezone.utc)
+            delay=max(0.0,(when-datetime.now(timezone.utc)).total_seconds())
+        except (TypeError,ValueError,OverflowError):
+            return min(cap,default)
+    if delay>cap:
+        return None
+    return max(0.0,delay)
 
 
 def compact_json(obj: Any) -> str:
@@ -237,12 +245,28 @@ class LiveLLMClient:
         data = self._post_json("/chat/completions", body)
         latency_ms = (time.perf_counter() - started) * 1000.0
 
-        choice = (data.get("choices") or [{}])[0]
-        message = choice.get("message") or {}
-        text = message.get("content") or ""
+        choices=data.get("choices")
+        if not isinstance(choices,list) or not choices or not isinstance(choices[0],dict):
+            raise RuntimeError("LLM response has missing or invalid choices")
+        choice=choices[0]
+        message=choice.get("message")
+        if not isinstance(message,dict):
+            raise RuntimeError("LLM response has missing or invalid message")
+        content=message.get("content")
+        if content is not None and not isinstance(content,str):
+            raise RuntimeError("LLM message content must be text or null")
+        text=content or ""
+        raw_calls=message.get("tool_calls")
+        if raw_calls is None: raw_calls=[]
+        if not isinstance(raw_calls,list):
+            raise RuntimeError("LLM response has invalid tool_calls")
         tool_calls: List[ToolCall] = []
-        for raw in message.get("tool_calls") or []:
-            fn = raw.get("function") or {}
+        for raw in raw_calls:
+            if not isinstance(raw,dict) or not isinstance(raw.get("function"),dict):
+                raise RuntimeError("LLM response has invalid tool call function")
+            fn=raw["function"]
+            if not isinstance(fn.get("name"),str) or not fn["name"].strip():
+                raise RuntimeError("LLM response has missing tool call name")
             raw_args = fn.get("arguments") or "{}"
             try:
                 args = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
@@ -258,9 +282,14 @@ class LiveLLMClient:
                 )
             )
 
-        usage = data.get("usage") or {}
-        input_tokens = int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0)
-        output_tokens = int(usage.get("completion_tokens") or usage.get("output_tokens") or 0)
+        if not text.strip() and not tool_calls:
+            raise RuntimeError("LLM returned an empty assistant response")
+        usage=data.get("usage")
+        if not isinstance(usage,dict): usage={}
+        input_tokens=usage_count(usage,"prompt_tokens","input_tokens")
+        output_tokens=usage_count(usage,"completion_tokens","output_tokens")
+        actual_model=data.get("model")
+        reported=isinstance(actual_model,str) and bool(actual_model.strip())
 
         return ModelResponse(
             text=text,
@@ -268,7 +297,8 @@ class LiveLLMClient:
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             response_id=str(data.get("id") or f"chatcmpl-live-{turn + 1:02d}"),
-            response_model=str(data.get("model") or self.model),
+            response_model=actual_model if isinstance(actual_model,str) and actual_model.strip() else self.model,
+            response_model_reported=reported,
             finish_reason=str(choice.get("finish_reason") or ("tool_calls" if tool_calls else "stop")),
             latency_ms=latency_ms,
             simulated=False,
@@ -306,7 +336,10 @@ class LiveLLMClient:
                 headers=exc.headers
                 exc.close()
                 if attempt<self.max_attempts and (code==429 or 500<=code<600):
-                    time.sleep(_retry_delay(headers,attempt,self.max_retry_delay_s))
+                    delay=_retry_delay(headers,attempt,self.max_retry_delay_s)
+                    if delay is None:
+                        raise RuntimeError(f"LLM request failed with HTTP {code}: Retry-After exceeds retry wait budget") from None
+                    time.sleep(delay)
                     continue
                 raise RuntimeError(f"LLM request failed with HTTP {code} after {attempt} attempt(s)") from None
             except (urllib.error.URLError,TimeoutError,OSError):

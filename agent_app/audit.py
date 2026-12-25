@@ -14,7 +14,7 @@ import re
 from typing import Any, TypedDict
 
 from .fixtures import fixture_url_key
-from .telemetry import canonical_attrs, is_fixture_capture, parse_bool
+from .telemetry import canonical_attrs, is_fixture_capture, parse_bool, span_failed, usage_count, reported_cost
 
 class NormalizedSpan(TypedDict):
     id: str
@@ -119,7 +119,10 @@ def _span_rows(doc):
             for scope in _array(r,"scopeSpans"):
                 rows.extend(_array(scope,"spans"))
         return rows
-    if "spans" in doc: return _array(doc,"spans")
+    if "spans" in doc:
+        if doc.get("type")=="transaction" or (isinstance(doc.get("contexts"),dict) and isinstance(doc["contexts"].get("trace"),dict)):
+            raise AuditInputError("Sentry transaction envelope is not a complete span array; export root and child spans with trace IDs")
+        return _array(doc,"spans")
     if "items" in doc: return _array(doc,"items")
     raise AuditInputError("Unsupported trace JSON: expected spans, items or OTLP resourceSpans")
 
@@ -151,7 +154,7 @@ def normalize(doc: Any) -> dict[str, list[NormalizedSpan]]:
         status = s.get("status")
         if isinstance(status,dict): status = status.get("code")
         http = _number(a.get("http.response.status_code",a.get("http.status_code")))
-        error = status in ("error","internal_error","STATUS_CODE_ERROR",2) or (http is not None and http>=400)
+        error = span_failed(status,http)
         groups[tid].append({"id":sid,"parent":parent,"op":op,"start":start,"duration":duration,"error":error,"http":http,"attrs":a,"source":source})
     if not groups: raise AuditInputError("No spans in input")
     return groups
@@ -182,8 +185,8 @@ def audit_trace(tid: str, spans: list[NormalizedSpan]):
     if orphans: add("orphan",orphans,f"{len(orphans)} spans reference an absent parent.")
     tokens=[]; missing=[]
     for s in chats:
-        a=s["attrs"]; i=_number(a.get("gen_ai.usage.input_tokens",a.get("gen_ai.usage.prompt_tokens"))); o=_number(a.get("gen_ai.usage.output_tokens",a.get("gen_ai.usage.completion_tokens")))
-        if i is None or o is None: missing.append(s["id"])
+        a=s["attrs"]; i=usage_count(a,"gen_ai.usage.input_tokens","gen_ai.usage.prompt_tokens"); o=usage_count(a,"gen_ai.usage.output_tokens","gen_ai.usage.completion_tokens")
+        if i is None or o is None or parse_bool(a.get("traceledger.usage.complete")) is False: missing.append(s["id"])
         tokens.append((s,i,o))
     if missing: add("missing-usage",missing,f"{len(missing)} model spans lack complete usage.")
     if len(tokens)>=2 and tokens[0][1] is not None and tokens[0][1]>0:
@@ -223,7 +226,7 @@ def audit_trace(tid: str, spans: list[NormalizedSpan]):
     ends=[s["start"]+s["duration"]/1000 for s in ordered if s["start"] is not None and s["duration"] is not None]
     latency=round((max(ends)-min(starts))*1000,3) if len(starts)==len(ordered) else None
     if len(roots)==1 and roots[0]["duration"] is not None:latency=roots[0]["duration"]
-    costs=[_number(s["attrs"].get("traceledger.cost.total_usd")) for s in chats]
+    costs=[reported_cost(s["attrs"],"traceledger.cost.total_usd") for s in chats]
     summary={"spans":len(spans),"model_calls":len(chats),"tool_calls":len(tools),"failed_tools":sum(s["error"] for s in tools),"latency_ms":latency,"total_tokens":int(sum(i+o for _,i,o in tokens if i is not None and o is not None)) if chats and not missing else None,"cost_usd":round(sum(c for c in costs if c is not None),8) if chats and all(c is not None for c in costs) else None,"http_attempts":int(sum(n for n in attempts if n is not None)) if tools and all(n is not None for n in attempts) else None,"claims_correct":int(qcorrect) if qcorrect is not None else None,"claims_total":int(qtotal) if qtotal is not None else None}
     findings.sort(key=lambda f:({"high":0,"medium":1,"info":2}[f["severity"]],f["rule"],f["span_ids"]))
     return {"trace_id":tid,"summary":summary,"findings":findings}

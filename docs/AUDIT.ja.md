@@ -49,3 +49,7 @@ git apply --check repair-output/validated.patch
 ## V4 コードレビュー対策
 
 新しい書き込みは `traceledger.trace_capture.v2`、`traceledger.*`、明示的な `traceledger.cost.{input,output,total}_usd` を使用します。旧バージョンのキーやドル単位の別名はローカルリーダーで正規化され、アーカイブは変更しません。Live 呼び出しでは明示的な `claim_id` と focus の書式正規化に対応し、意味の言い換えを推測しません。URL 検証、応答サイズ・再試行時間の上限、リダイレクト拒否、エラー詳細の非公開を適用します。`pip install .` で導入し、`.[charts]`、`.[dev,charts]` を選択できます。[チェックリスト](REMEDIATION.md)を参照してください。
+
+## V4.1 独立レビュー対応
+
+モデル使用量の欠損・不正値はトレース・レポート・ゲートで不明のまま扱い、明示的なゼロは保持します。使用量不明の場合、予算付き Live エージェントは次のモデル呼び出し前に停止します。応答モデル・価格が不明ならコスト推定は省略します。deadline_exceeded など標準 Sentry エラーを識別し、完全な transaction エンベロープは親子 Span 形式にエクスポートする必要があります。Retry-After が待機予算を超えた場合は早期再試行せず停止します。空または不正な応答は未完了エラーとして報告します。カスタム `--policy` の差分は実際の相対パスと `patch_base` を示します。
