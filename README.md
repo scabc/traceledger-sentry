@@ -2,6 +2,18 @@
 
 [English](docs/AUDIT.en.md) · [简体中文](docs/AUDIT.zh-CN.md) · [日本語](docs/AUDIT.ja.md) · [한국어](docs/AUDIT.ko.md)
 
+## V3: Verified source-policy repair
+
+TraceLedger now includes a concrete, trace-driven repair adapter for the bundled fixture research agent. It diagnoses a deliberately degraded source policy, generates a reviewable patch, replays the same six-claim workload in separate credential-free subprocesses, and validates the patch against evidence, quality and resource-regression checks. The candidate policy is parsed, never executed, and the original policy remains unchanged.
+
+```bash
+pip install -r requirements.txt
+python run_repair.py --out-dir repair-output
+git apply --check repair-output/validated.patch
+```
+
+The [sample repair report](results/repair-example/repair-report.html), [machine-readable verdict](results/repair-example/repair-report.json), and [validated diff](results/repair-example/validated.patch) demonstrate the loop. The sample uses the **same fixed planner** on both sides, with an intentionally degraded tool policy. It is a real SDK trace of a simulated fixture workload, not arbitrary source repair or a live-model benchmark.
+
 ## New: Offline reliability audit
 
 Beyond the original challenge, TraceLedger can now diagnose captured Agent traces and check for regressions without a model or network. Supports local TraceLedger/Sentry-style spans and OTLP JSON, with trace-scoped findings, evidence span IDs, repair recommendations and portable HTML/JSON reports.

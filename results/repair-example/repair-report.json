@@ -1,0 +1,289 @@
+{
+  "schema": "traceledger.repair.v1",
+  "proposal": {
+    "source": "repair_lab/policy.py",
+    "source_sha256": "fa43f5d1161b256c46aef2e628d8115b3f40dc053d33a13b2526cf0a2606cd5b",
+    "candidate_sha256": "8edbbc439e9709c509f3929bad8cc59cc9290671181962c2eef98f962fe777dc",
+    "changes": [
+      {
+        "field": "cache_ttl_s",
+        "before": 0.0,
+        "after": 300.0
+      },
+      {
+        "field": "classify_errors",
+        "before": false,
+        "after": true
+      },
+      {
+        "field": "compact_tool_result",
+        "before": false,
+        "after": true
+      },
+      {
+        "field": "normalize_urls",
+        "before": false,
+        "after": true
+      },
+      {
+        "field": "retry_mode",
+        "before": "blind",
+        "after": "transient_only"
+      }
+    ],
+    "recipes": [
+      {
+        "rule": "persistent-retry",
+        "recipe": "bounded-transient-only-retry",
+        "trace_id": "33cb6ae802774c10ae64f18115b571df",
+        "span_ids": [
+          "afc9d319a83ab7f6"
+        ],
+        "fields": [
+          "classify_errors",
+          "retry_mode"
+        ]
+      },
+      {
+        "rule": "context-expansion",
+        "recipe": "focused-tool-excerpts",
+        "trace_id": "33cb6ae802774c10ae64f18115b571df",
+        "span_ids": [
+          "b16a7c0e863f875d",
+          "b7e95da3b12b1853",
+          "9ce0c60b6f07775c"
+        ],
+        "fields": [
+          "compact_tool_result"
+        ]
+      },
+      {
+        "rule": "duplicate-read",
+        "recipe": "fixture-canonical-read-cache",
+        "trace_id": "33cb6ae802774c10ae64f18115b571df",
+        "span_ids": [
+          "b66f3c8700146895",
+          "a8cb5088e08ad115"
+        ],
+        "fields": [
+          "cache_ttl_s",
+          "normalize_urls"
+        ]
+      },
+      {
+        "rule": "large-result",
+        "recipe": "focused-tool-excerpts",
+        "trace_id": "33cb6ae802774c10ae64f18115b571df",
+        "span_ids": [
+          "b66f3c8700146895",
+          "a8cb5088e08ad115"
+        ],
+        "fields": [
+          "compact_tool_result"
+        ]
+      }
+    ],
+    "no_direct_recipe": [
+      "quality-gap"
+    ]
+  },
+  "decision": {
+    "status": "validated",
+    "gate": {
+      "status": "pass",
+      "checks": [
+        {
+          "metric": "total_tokens",
+          "state": "pass",
+          "reason": "Maximum allowed increase: 0%",
+          "baseline": 14042,
+          "candidate": 4592
+        },
+        {
+          "metric": "latency_ms",
+          "state": "pass",
+          "reason": "Maximum allowed increase: 30%",
+          "baseline": 1033.763,
+          "candidate": 829.417
+        },
+        {
+          "metric": "cost_usd",
+          "state": "pass",
+          "reason": "Maximum allowed increase: 0%",
+          "baseline": 0.002466,
+          "candidate": 0.001121
+        },
+        {
+          "metric": "claims_correct",
+          "state": "pass",
+          "reason": "Correctness must not regress",
+          "baseline": 0,
+          "candidate": 6
+        }
+      ],
+      "notice": "Only compare equivalent workload and evaluation criteria. Duration varies; recorded costs and correctness are not independently verified."
+    },
+    "resolved_rules": [
+      "context-expansion",
+      "duplicate-read",
+      "large-result",
+      "persistent-retry"
+    ],
+    "unresolved_rules": [],
+    "new_actionable_findings": {},
+    "expected_verdict_match": true,
+    "candidate_completed": true,
+    "before_actionable": 5,
+    "after_actionable": 0
+  },
+  "baseline": {
+    "schema": "traceledger.audit.v1",
+    "traces": [
+      {
+        "trace_id": "33cb6ae802774c10ae64f18115b571df",
+        "summary": {
+          "spans": 10,
+          "model_calls": 3,
+          "tool_calls": 6,
+          "failed_tools": 1,
+          "latency_ms": 1033.763,
+          "total_tokens": 14042,
+          "cost_usd": 0.002466,
+          "http_attempts": 10,
+          "claims_correct": 0,
+          "claims_total": 6
+        },
+        "findings": [
+          {
+            "rule": "persistent-retry",
+            "severity": "high",
+            "title": "Permanent HTTP failure retried",
+            "detail": "3 attempts ended with HTTP 404; inspect attempt history before removing retries.",
+            "span_ids": [
+              "afc9d319a83ab7f6"
+            ],
+            "action": "Stop retrying permanent 4xx responses (except transient cases such as 408/429); propagate a typed terminal error.",
+            "recipe": "retry_policy",
+            "impact": {
+              "extra_attempts": 2
+            }
+          },
+          {
+            "rule": "quality-gap",
+            "severity": "high",
+            "title": "Recorded evaluation is below full correctness",
+            "detail": "Recorded evaluation: 0/6 correct.",
+            "span_ids": [
+              "a38302ee3b3a891f"
+            ],
+            "action": "Require verified evidence for claims, and add independent expected outcomes to regression tests.",
+            "recipe": "evidence_gate",
+            "impact": {}
+          },
+          {
+            "rule": "context-expansion",
+            "severity": "medium",
+            "title": "Input context expands sharply",
+            "detail": "Peak input is 12.1× the first turn (6,642 tokens). Growth is a diagnostic signal, not proven waste.",
+            "span_ids": [
+              "b16a7c0e863f875d",
+              "b7e95da3b12b1853",
+              "9ce0c60b6f07775c"
+            ],
+            "action": "Keep bounded tool excerpts and a compact evidence ledger; preserve original evidence out of band.",
+            "recipe": "context_budget",
+            "impact": {
+              "peak_input_tokens": 6642
+            }
+          },
+          {
+            "rule": "duplicate-read",
+            "severity": "medium",
+            "title": "Repeated network read",
+            "detail": "2 network reads with the same recorded request identity.",
+            "span_ids": [
+              "b66f3c8700146895",
+              "a8cb5088e08ad115"
+            ],
+            "action": "Cache successful idempotent reads using a request-aware key and TTL; preserve freshness and authorization boundaries.",
+            "recipe": "read_cache",
+            "impact": {
+              "potential_duplicate_calls": 1
+            }
+          },
+          {
+            "rule": "large-result",
+            "severity": "medium",
+            "title": "Large tool result",
+            "detail": "2 tool results exceed 4,000 characters.",
+            "span_ids": [
+              "b66f3c8700146895",
+              "a8cb5088e08ad115"
+            ],
+            "action": "Return relevant bounded excerpts with source references instead of entire documents.",
+            "recipe": "result_budget",
+            "impact": {
+              "max_chars": 9637
+            }
+          },
+          {
+            "rule": "tool-failure",
+            "severity": "info",
+            "title": "Tool execution failed",
+            "detail": "HTTP 404.",
+            "span_ids": [
+              "afc9d319a83ab7f6"
+            ],
+            "action": "Inspect the typed error and distinguish expected unavailable evidence from recoverable errors.",
+            "recipe": "tool_failure",
+            "impact": {}
+          }
+        ]
+      }
+    ],
+    "finding_counts": {
+      "high": 2,
+      "medium": 3,
+      "info": 1
+    }
+  },
+  "candidate": {
+    "schema": "traceledger.audit.v1",
+    "traces": [
+      {
+        "trace_id": "08d61f090ab947d18a4bb5d85c5cb81e",
+        "summary": {
+          "spans": 10,
+          "model_calls": 3,
+          "tool_calls": 6,
+          "failed_tools": 1,
+          "latency_ms": 829.417,
+          "total_tokens": 4592,
+          "cost_usd": 0.001121,
+          "http_attempts": 7,
+          "claims_correct": 6,
+          "claims_total": 6
+        },
+        "findings": [
+          {
+            "rule": "tool-failure",
+            "severity": "info",
+            "title": "Tool execution failed",
+            "detail": "HTTP 404.",
+            "span_ids": [
+              "ae7c601b2368d090"
+            ],
+            "action": "Inspect the typed error and distinguish expected unavailable evidence from recoverable errors.",
+            "recipe": "tool_failure",
+            "impact": {}
+          }
+        ]
+      }
+    ],
+    "finding_counts": {
+      "info": 1
+    }
+  },
+  "workload": "TraceLedger fixed planner, bundled fictional sources, simulated model, fresh backend each replay",
+  "time_scale": 0.1
+}

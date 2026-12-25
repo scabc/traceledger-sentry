@@ -35,3 +35,15 @@ python -m agent_app.audit_cli compare traces/buggy_spans.json traces/fixed_spans
 下一步：接入真实 Agent、独立评价和匹配的任务样本，再把门禁纳入 CI。更多适配器、源代码自动修复属于后续方向。
 
 `python benchmark_audit.py --copies 1000`
+
+## V3：可验证的自动修复实验
+
+```bash
+pip install -r requirements.txt
+python run_repair.py --out-dir repair-output
+git apply --check repair-output/validated.patch
+```
+
+实验从故意退化的源码策略文件 `repair_lab/policy.py` 开始，不改原挑战的 buggy 规划器。两轮均使用相同固定规划器、同六条引用、模拟模型及全新夹具后端。根据基准轨迹诊断，匹配白名单修复方案：规范化和缓存读取、仅对瞬时错误重试并分类、聚焦工具摘要。候选源码只作为字面量数据解析，不导入、不执行，也不允许用轨迹执行命令。两轮分别在临时目录及无提供商密钥的子进程回放；这是进程隔离，并非任意不可信代码的安全沙箱。
+
+只有目标风险全部消失、无新增高/中风险、六条独立预期结论全部匹配、运行完成、Token/成本/延迟/质量门禁通过，补丁才标记 validated。产物含源码哈希、候选哈希、证据 Span ID、两份真实采集的虚构素材轨迹、HTML 及统一 diff。源文件始终不修改，已有输出目录不会覆盖。自行应用前先检查补丁及哈希。不支持自动修复任意仓库，也不会自动发布。退出码：0 验证通过；1 拒绝；2 无适用补丁或错误。默认时间倍率 0.1，耗时存在波动。

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Optional
 
 from .agent import RunResult, TraceLedgerAgent
-from .config import DEFAULT_MODEL, DEFAULT_PROVIDER, PROFILES
+from .config import AgentConfig, DEFAULT_MODEL, DEFAULT_PROVIDER, PROFILES
 from .fixtures import FixtureBackend
 from .llm import LiveLLMClient, SimulatedLLM
 from .metrics import build_capture
@@ -63,8 +63,11 @@ def run_scenario(
     api_key: Optional[str] = None,
     base_url: Optional[str] = None,
     conversation_id: Optional[str] = None,
+    config_override: Optional[AgentConfig] = None,
 ) -> ScenarioRun:
-    config = PROFILES[scenario]
+    config = config_override if config_override is not None else PROFILES[scenario]
+    if config.scenario != scenario:
+        raise ValueError('Configuration scenario must match the planner scenario')
     backend = FixtureBackend()
     backend.reset()
     # In simulated mode the web tool sleeps for the latency model; in live mode

@@ -1,0 +1,17 @@
+--- a/repair_lab/policy.py
++++ b/repair_lab/policy.py
+@@ -1,9 +1,9 @@
+ # Deliberately degraded research-tool policy for TraceLedger's repair lab.
+ # Only literal values are read; this Python file is never imported or executed.
+ POLICY = {
+-    "normalize_urls": False,
+-    "cache_ttl_s": 0.0,
+-    "retry_mode": "blind",
+-    "compact_tool_result": False,
+-    "classify_errors": False,
++    "normalize_urls": True,
++    "cache_ttl_s": 300.0,
++    "retry_mode": 'transient_only',
++    "compact_tool_result": True,
++    "classify_errors": True,
+ }

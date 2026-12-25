@@ -41,3 +41,15 @@ The bundled simulated capture produces 12 findings before and 1 informational fi
 Integrate real agent traces, independent evaluations and paired workloads; use the gate in CI. More adapters and automated source-level repair are future work.
 
 `python benchmark_audit.py --copies 1000`
+
+## V3: Verified repair lab
+
+```bash
+pip install -r requirements.txt
+python run_repair.py --out-dir repair-output
+git apply --check repair-output/validated.patch
+```
+
+This runnable repair adapter deliberately starts from a degraded **source policy** (`repair_lab/policy.py`), not the original challenge's buggy planner. It uses the same fixed planner, six claims, simulated model and fresh fixture backend for both executions. The baseline audit links findings to predefined, allowlisted literal edits: canonical read caching, transient-only retry/error classification, and focused tool excerpts. Candidate text is parsed as data; never imported, executed, or used to run commands. A separate temporary working directory and subprocess without provider credentials runs each replay; this is process isolation, not a general untrusted-code sandbox.
+
+The patch is only labeled validated if every targeted actionable finding disappears, no new high/medium finding appears, all six independently specified fixture verdicts match, the run completes, and token/cost/latency/quality comparison passes. Reports include evidence span IDs, source and candidate hashes, raw fictional captures, an escaped HTML report and a unified diff. The original source remains unchanged. Existing output directories are refused. Review the diff and source digest before applying it yourself. The adapter does not automatically repair arbitrary repositories or publish changes. Exit 0 validated, 1 rejected, 2 no applicable patch/error. Time scale defaults to 0.1; timing varies.
